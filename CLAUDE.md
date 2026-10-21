@@ -395,8 +395,9 @@ none turns an unsupported case into `Pass`. Depends only on `volta_graph`.
   `MemoryConflictFree`.
 - `proxy_order.rs` - every ordered cross-proxy pair needs a covering fence:
   an explicit `fence.proxy.async` on either side's thread, or the implicit fence
-  of a validated completion observation (async -> generic). UNPROVEDPROXYORDER
-  is `Unknown`, never `Fail`.
+  of a validated completion observation (async -> generic). An uncovered pair
+  is a `Fail` (a cross-proxy race, typed `ProxyOrderViolation`), not the
+  design's `Unknown`.
 - `tensor_order.rs` / `sync_search.rs` - conflicting TMEM pairs of distinct ops,
   oriented by issue: pipelined, or a `D` path from issue to issue through a
   source-thread `tcgen05.fence::before_thread_sync` (or tracking
