@@ -322,7 +322,8 @@ nvcc's `selp` accumulator-init idiom both rely on this.
   the arena, the event graph (always; partial on abort), stats, op counts,
   and the symbolic outputs only when the execution completed and its outputs
   read back (`symbolic_outputs()` / `into_parts()`; else `OutputsUnavailable`:
-  `Aborted`, `Stuck`, `Extraction`).
+  `Aborted`, `Stuck`, `Extraction`). `arena()` reaches the arena the graph's
+  stored values live in either way.
 - `eval/record.rs` records the graph at the interpreter's effect and sync
   points (`AccessOrigin` tags async effects); its `Recording` bookkeeping is
   never read by execution.
@@ -532,6 +533,10 @@ in `tests/` runs PTX kernels from `tests/ptx/` through
 - `graph_tests.rs` - the event graph the analysis stage records, no checker.
 - `negative_equivalence_tests.rs` - kernel pairs differing in one semantic
   detail, each `Verified`, must not be proved equivalent.
+
+Every suite reaches the analysis through `common` (`verify`, `analyze_only`,
+`check`, `run_kernel`), whose `parse` returns a `Ptx` (module + source text +
+test file name).
 
 ## Crate: volta_cli
 
