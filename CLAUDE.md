@@ -224,7 +224,8 @@ crate-level docs in `lib.rs` are the contract.
 - `AsyncOp`: issuer, issue event, effects, completion, tentative `tracking`
   generations (an mbarrier phase, a wait collective, a wait-group).
 - `Terminal`: `Completed`, `Stuck` (each blocked thread's wait condition and
-  state) or `Aborted` (partial graph). `Provenance`: launch, targets,
+  state) or `Aborted` (partial graph; its `AbortCause` is `Unsupported` for
+  behavior the producer does not model, else `Error`). `Provenance`: launch, targets,
   `Assumption`s, per-instruction kind and source span.
 - `EventGraph::validate` checks the representation invariants (every typed
   edge runs forward in trace order, so the relation is acyclic);

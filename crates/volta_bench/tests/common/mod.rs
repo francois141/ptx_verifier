@@ -18,7 +18,9 @@ use volta_expr::SymbolicOutputs;
 use volta_frontend::ascii::AsAscii;
 use volta_frontend::ast::Module;
 use volta_frontend::parse::Parser;
-use volta_graph::{AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext};
+use volta_graph::{
+    AbortCause, AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext,
+};
 use volta_graph_check::{GraphConclusion, GraphReport};
 use volta_pipeline::{KernelVerification, verify_kernel};
 
