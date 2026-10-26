@@ -14,3 +14,5 @@ volta_equivalence.workspace = true
 volta_expr.workspace = true
 volta_graph.workspace = true
 volta_graph_check.workspace = true
+
+[dev-dependencies]
