@@ -9,9 +9,9 @@ test: test-rust test-python
 test-rust:
     cargo test --release --workspace -- --test-threads 16 --color always
 
-# volta_bench's PTX-driven tests (kernels through the analysis stage and graph branch)
+# volta_pipeline's tests (PTX kernels through the analysis stage and graph branch)
 all:
-    cargo test --release -p volta_bench -- --test-threads 16 --color always
+    cargo test --release -p volta_pipeline -- --test-threads 16 --color always
 
 # Python bindings tests (rebuilding the extension, so they never test a stale build)
 test-python:
