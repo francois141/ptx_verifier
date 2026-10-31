@@ -16,6 +16,7 @@ volta_graph_check = { path = "./crates/volta_graph_check" }
 volta_pipeline = { path = "./crates/volta_pipeline" }
 volta_ptx_analysis = { path = "./crates/volta_ptx_analysis" }
 volta_spec = { path = "./crates/volta_spec" }
+volta_trainium_analysis = { path = "./crates/volta_trainium_analysis" }
 
 anyhow = "1.0"
 ansi_term = "0.12.1"
