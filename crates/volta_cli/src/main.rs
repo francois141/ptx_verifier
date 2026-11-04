@@ -1,6 +1,7 @@
 //! Volta CLI - PTX analysis tool: `parse <file>` (syntax check), `analyze <file>` (symbolically
 //! execute one kernel), `compare <file1> <file2>` (equivalence), `verify <file>` (against a spec),
-//! `solve <file>` (any ISA's kernel, optionally checked against a spec).
+//! `solve <file>` (any ISA's kernel, optionally checked against a spec),
+//! `extract lean <file>` (graph checks followed by Lean proof obligations).
 
 mod cli;
 mod commands;
@@ -14,8 +15,8 @@ use std::process::ExitCode;
 use clap::Parser;
 use volta_common::run_log;
 
-use cli::{Cli, Commands};
-use commands::{cmd_analyze, cmd_compare, cmd_parse, cmd_solve, cmd_verify};
+use cli::{Cli, Commands, ExtractFormat};
+use commands::{cmd_analyze, cmd_compare, cmd_extract_lean, cmd_parse, cmd_solve, cmd_verify};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -26,6 +27,7 @@ fn main() -> ExitCode {
         Commands::Compare(_) => "compare",
         Commands::Verify(_) => "verify",
         Commands::Solve(_) => "solve",
+        Commands::Extract { .. } => "extract lean",
     };
     let mut log = run_log::RunLog::open(&cli.log_dir, command_name, cli.no_log_file);
 
@@ -43,6 +45,9 @@ fn main() -> ExitCode {
         Commands::Compare(args) => cmd_compare(args, &mut log),
         Commands::Verify(args) => cmd_verify(args, &mut log),
         Commands::Solve(args) => cmd_solve(args, &mut log),
+        Commands::Extract {
+            format: ExtractFormat::Lean(args),
+        } => cmd_extract_lean(args, &mut log),
     };
 
     if let Some(path) = log.path() {
