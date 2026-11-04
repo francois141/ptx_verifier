@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::{AnalyzeArgs, CompareArgs, SolveArgs, VerifyArgs};
+use crate::commands::{AnalyzeArgs, CompareArgs, ExtractLeanArgs, SolveArgs, VerifyArgs};
 
 /// Log level for controlling output verbosity
 #[cfg(feature = "logging")]
@@ -84,4 +84,16 @@ pub(crate) enum Commands {
     /// gfx950 assembly, `.py` Trainium NKI) and, given a spec, check its outputs against it with
     /// the canonical solver.
     Solve(SolveArgs),
+
+    /// Extract proof obligations after checking the kernel's available graph evidence
+    Extract {
+        #[command(subcommand)]
+        format: ExtractFormat,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ExtractFormat {
+    /// Write Lean 4 proof obligations; fail on detected races, deadlocks or incomplete checks
+    Lean(ExtractLeanArgs),
 }
