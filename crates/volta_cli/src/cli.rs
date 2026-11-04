@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::{AnalyzeArgs, CompareArgs, VerifyArgs};
+use crate::commands::{AnalyzeArgs, CompareArgs, SolveArgs, VerifyArgs};
 
 /// Log level for controlling output verbosity
 #[cfg(feature = "logging")]
@@ -79,4 +79,9 @@ pub(crate) enum Commands {
     /// inline spec source if no such file exists; every array with a spec output equation must be a
     /// declared output array of the kernel.
     Verify(VerifyArgs),
+
+    /// Run a kernel through the interpreter its extension names (`.ptx` NVIDIA PTX, `.s` AMD
+    /// gfx950 assembly, `.py` Trainium NKI) and, given a spec, check its outputs against it with
+    /// the canonical solver.
+    Solve(SolveArgs),
 }

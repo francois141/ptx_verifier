@@ -1,5 +1,6 @@
 //! Volta CLI - PTX analysis tool: `parse <file>` (syntax check), `analyze <file>` (symbolically
-//! execute one kernel), `compare <file1> <file2>` (equivalence), `verify <file>` (against a spec).
+//! execute one kernel), `compare <file1> <file2>` (equivalence), `verify <file>` (against a spec),
+//! `solve <file>` (any ISA's kernel, optionally checked against a spec).
 
 mod cli;
 mod commands;
@@ -14,7 +15,7 @@ use clap::Parser;
 use volta_common::run_log;
 
 use cli::{Cli, Commands};
-use commands::{cmd_analyze, cmd_compare, cmd_parse, cmd_verify};
+use commands::{cmd_analyze, cmd_compare, cmd_parse, cmd_solve, cmd_verify};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -24,6 +25,7 @@ fn main() -> ExitCode {
         Commands::Analyze(_) => "analyze",
         Commands::Compare(_) => "compare",
         Commands::Verify(_) => "verify",
+        Commands::Solve(_) => "solve",
     };
     let mut log = run_log::RunLog::open(&cli.log_dir, command_name, cli.no_log_file);
 
@@ -40,6 +42,7 @@ fn main() -> ExitCode {
         Commands::Analyze(args) => cmd_analyze(args, &mut log),
         Commands::Compare(args) => cmd_compare(args, &mut log),
         Commands::Verify(args) => cmd_verify(args, &mut log),
+        Commands::Solve(args) => cmd_solve(args, &mut log),
     };
 
     if let Some(path) = log.path() {
