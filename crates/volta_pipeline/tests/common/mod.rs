@@ -1,8 +1,11 @@
 //! Helpers shared by the end-to-end test crates: PTX loading, parsing, launch
 //! configs, running a kernel through `volta_pipeline::verify_kernel` (the
-//! analysis stage, then the graph branch), and output rendering.
+//! analysis stage, then the graph branch), and output rendering; [`amd`] does the same for AMD
+//! kernels.
 
 #![allow(dead_code)]
+
+pub mod amd;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -28,6 +31,7 @@ use volta_ptx_analysis::{
 
 /// The PTX test kernel at `tests/ptx/<name>.ptx` as source text, or as a
 /// parsed module with `ptx!(parse "<name>")`.
+#[allow(unused_macros)]
 macro_rules! ptx {
     (parse $name:literal) => {
         parse_named($name, &ptx!($name))
