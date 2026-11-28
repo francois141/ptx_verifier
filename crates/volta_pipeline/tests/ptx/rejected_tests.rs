@@ -1627,7 +1627,10 @@ fn test_ld_state_space_before_the_semantics() {
     match analyze_one_thread(&module) {
         Err(AnalysisError::Lower(LowerError::UnsupportedInstruction { reason, .. })) => {
             let reason = reason.unwrap_or_default();
-            assert!(reason.contains("memory-ordering qualifier Acquire"), "{reason}");
+            assert!(
+                reason.contains("memory-ordering qualifier Acquire"),
+                "{reason}"
+            );
         }
         other => panic!("expected UnsupportedInstruction, got {other:?}"),
     }

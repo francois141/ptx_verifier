@@ -66,7 +66,7 @@ FINDINGS = {  # finding -> substrings of the kernels (registry unit:symbol, or s
                  ["plugin/disentangledAttentionPlugin/disentangledKernel.cu:"],
                  "ScatterND transformed indices written past the workspace (TRT-2)":
                  ["plugin/scatterPlugin/scatterLayer.cu:18transformIdxKernel"],
-                 "EfficientNMS blockState rewritten before every thread read it (TRT-3)":
+                 "EfficientNMS blockState rewritten before every thread read it (TRT-3, NVIDIA/TensorRT#4959)":
                  ["plugin/efficientNMSPlugin/efficientNMSInference.cu:"]},
     "TileLang": {"warp-specialize copy race (2)": ["matmul_warp_specialize_copy_gemm_0_1"],
                  "tcgen05 pipeliner stage-reuse race (2b)": ["gemm_sm100/matmul_kernel"]},
