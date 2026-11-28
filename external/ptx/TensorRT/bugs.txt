@@ -92,7 +92,7 @@ What:     Each iteration i has one __syncthreads (:291): before it, iteration i'
 Fix:      a barrier at the start of each iteration, before the lead's write
           (external/ptx/TensorRT/units/efficientNMSInference_fixed.cu).
 Status:   the fixed kernel verifies with 40 and with 24 candidates, and keeps the 20 even boxes
-          with their scores. Not reported upstream that we could find.
+          with their scores. Reported as NVIDIA/TensorRT#4959 (2026-11-27); no earlier report.
 
 2. Kernels Volta checked without findings
 -----------------------------------------
@@ -106,11 +106,24 @@ transpose (ACCEPT), groupNorm's scale-shift (ACCEPT), PointPillars' scatterBEV a
 index transform at rank 2. Volta checks one CTA per case, so each spec case launches a shape
 whose output one block writes.
 
-Leads from reading the code that Volta does not reproduce yet (they need atomic operations
-Volta does not model): voxelGenerator's generateFeatures_kernel stores center.z at
-`pillarOutSM[p][pt][warp_size + 5]` (voxelGeneratorKernels.cu:242) instead of index 10,
-overwriting feature 4 of point pt + 3 and leaving feature 10 unwritten; generateVoxels_kernel
-reads `points_size[B]` past the batch for the rounded-up grid's tail threads (:35-42).
+Leads from reading the code that Volta does not reproduce yet (their kernels execute atomic
+operations, which Volta does not model): generateVoxels_kernel reads `points_size[B]` past the
+batch for the rounded-up grid's tail threads (voxelGeneratorKernels.cu:35-42); and TRT-4
+below, reported upstream.
+
+TRT-4  VoxelGenerator: generateFeatures_kernel stores center.z at the wrong shared index (from
+       reading the code; not reproduced by Volta)
+Where:    plugin/common/kernels/voxelGeneratorKernels.cu:241-242,
+          `pillarOutSM[pillar_idx_inBlock][point_idx][warp_size + 5] = center.z;`, with
+          `warp_size = max_points` (:172) and `pillarOutSM` float[4][64][11] (:196); the
+          5-values-per-point path of generateFeatures_launch (:391).
+What:     The index is max_points + 5, not 10. With 32 points per voxel and 11 features, the
+          store lands on feature 4 of point pt + 3, racing with that thread's own store of it
+          (:235, or 0 at :244, between the same barriers), and feature 10 of every valid point
+          is never written but copied out (:248-252).
+Fix:      `[5 + 5]`, as generateFeatures_kernel_4x writes its last feature.
+Status:   reported as NVIDIA/TensorRT#4960 (2026-11-27). Volta's run of the kernel stops at its
+          shared-memory float atomicAdd.
 
 
 3. Volta changes these kernels needed
