@@ -397,7 +397,9 @@ fn lower_median3(
         )
     };
     let operands = [a, b, c];
-    let constants: Vec<usize> = (0..3).filter(|&i| is_constant(target, operands[i])).collect();
+    let constants: Vec<usize> = (0..3)
+        .filter(|&i| is_constant(target, operands[i]))
+        .collect();
     if let [p, q] = constants[..] {
         let x = operands[3 - p - q];
         let low = target.min(operands[p], operands[q]);
