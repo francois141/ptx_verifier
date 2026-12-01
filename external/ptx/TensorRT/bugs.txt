@@ -94,6 +94,28 @@ Fix:      a barrier at the start of each iteration, before the lead's write
 Status:   the fixed kernel verifies with 40 and with 24 candidates, and keeps the 20 even boxes
           with their scores. Reported as NVIDIA/TensorRT#4959 (2026-11-27); no earlier report.
 
+TRT-4  VoxelGenerator: generateFeatures_kernel stores center.z at the wrong shared index (race,
+       wrong and uninitialized features)
+Where:    plugin/common/kernels/voxelGeneratorKernels.cu:241-242,
+          `pillarOutSM[pillar_idx_inBlock][point_idx][warp_size + 5] = center.z;`, with
+          `warp_size = max_points` (:172) and `pillarOutSM` float[4][64][11] (:196); the
+          5-values-per-point path of generateFeatures_launch (:391). Found by reading the code
+          (the audit behind TRT-3), then reproduced once Volta modeled atomic adds.
+Volta:    voxel_features_32_points_11 (4 pillars of 5, 32, 3 and 10 points, 32 points per voxel,
+          11 features): REJECTED, memory-conflict freedom: 47 WriteWrite conflicts on
+          pillarOutSM, e.g. thread 0's center.z store (`[%r117+20]`) against thread 3's feature
+          4 (`[%r19+16]`), and thread 2's against thread 5's zero fill; and the run's outputs
+          cannot be read back, feature 10 of the valid points being undefined (uninitialized
+          shared memory). The conflicts also contain B-1's.
+What:     The index is max_points + 5, not 10. With 32 points per voxel and 11 features, the
+          store lands on feature 4 of point pt + 3, racing with that thread's own store of it
+          (:235, or 0 at :244, between the same barriers), and feature 10 of every valid point
+          is never written but copied out (:248-252). With 10 features the store is skipped.
+Fix:      `[5 + 5]`, as generateFeatures_kernel_4x writes its last feature
+          (external/ptx/TensorRT/units/voxelGeneratorKernels_fixed.cu).
+Status:   the fixed kernel has none of the 47 conflicts and every output defined; it still
+          fails the graph checks on B-1 alone. Reported as NVIDIA/TensorRT#4960 (2026-11-27).
+
 2. Kernels Volta checked without findings
 -----------------------------------------
 
@@ -103,27 +125,25 @@ at 768, race free: its proof takes past the 10-minute timeout), embLayerNorm (fi
 variable sequence lengths, HFace and MTron; no spec, as a PTX spec cannot read the token ids'
 integers), the BERT mask kernels (maskIdxKernel{,Small}, fillSBSMaskKernel), the batched
 transpose (ACCEPT), groupNorm's scale-shift (ACCEPT), PointPillars' scatterBEV and ScatterND's
-index transform at rank 2. Volta checks one CTA per case, so each spec case launches a shape
+index transform at rank 2. The voxel generator's four-value generateFeatures_kernel_4x has
+only B-1's benign race below. Volta checks one CTA per case, so each spec case launches a shape
 whose output one block writes.
 
-Leads from reading the code that Volta does not reproduce yet (their kernels execute atomic
-operations, which Volta does not model): generateVoxels_kernel reads `points_size[B]` past the
-batch for the rounded-up grid's tail threads (voxelGeneratorKernels.cu:35-42); and TRT-4
-below, reported upstream.
+Lead from reading the code that Volta does not reproduce yet: generateVoxels_kernel reads
+`points_size[B]` past the batch for the rounded-up grid's tail threads
+(voxelGeneratorKernels.cu:35-42); the kernel also executes an `atom.exch`, which Volta does
+not model, and indexes with the slots `atom.add` returns, which Volta leaves undefined.
 
-TRT-4  VoxelGenerator: generateFeatures_kernel stores center.z at the wrong shared index (from
-       reading the code; not reproduced by Volta)
-Where:    plugin/common/kernels/voxelGeneratorKernels.cu:241-242,
-          `pillarOutSM[pillar_idx_inBlock][point_idx][warp_size + 5] = center.z;`, with
-          `warp_size = max_points` (:172) and `pillarOutSM` float[4][64][11] (:196); the
-          5-values-per-point path of generateFeatures_launch (:391).
-What:     The index is max_points + 5, not 10. With 32 points per voxel and 11 features, the
-          store lands on feature 4 of point pt + 3, racing with that thread's own store of it
-          (:235, or 0 at :244, between the same barriers), and feature 10 of every valid point
-          is never written but copied out (:248-252).
-Fix:      `[5 + 5]`, as generateFeatures_kernel_4x writes its last feature.
-Status:   reported as NVIDIA/TensorRT#4960 (2026-11-27). Volta's run of the kernel stops at its
-          shared-memory float atomicAdd.
+B-1  VoxelGenerator: thread 0 writes the clamped pillar count back to `params` while every
+     thread reads it (benign race)
+Where:    voxelGeneratorKernels.cu:185-189, generateFeatures_kernel: every thread computes
+          `num_pillars = params[b] > max_voxels ? max_voxels : params[b]`, and the thread of
+          pillar 0, point 0 then stores `params[b] = num_pillars`.
+Volta:    127 WriteRead conflicts on params[0] in every generateFeatures case, the fixed one
+          included.
+What:     A reader that sees the clamped value computes the same min as one that sees the
+          original, so the result does not depend on the order: a formal race of a value no
+          reader can tell apart, not reported upstream.
 
 
 3. Volta changes these kernels needed
@@ -136,9 +156,13 @@ Status:   reported as NVIDIA/TensorRT#4960 (2026-11-27). Volta's run of the kern
 - `bmsk.{clamp,wrap}.b32` (9.7.1.22) over concrete operands (`LoweredInstr::Bmsk`).
 - `set.CmpOp.dtype.stype` (9.7.6.1, 9.7.7.1): 1.0 or all ones where the comparison holds
   (`LoweredInstr::Set`).
-- `atom` and `red` lower to `LoweredInstr::UnmodeledAtomic`: atomics are not modeled, so a
-  run that executes one stops as unsupported, and a kernel whose launch never reaches one
-  (EfficientNMS outside its ONNX-indices output) is analyzed in full.
+- A relaxed `atom.add`/`red.add` of a u32, s32, u64, f32 or f64 on shared or global memory
+  (`LoweredInstr::AtomicAdd`) adds into memory and is recorded as a `Reduction(Add)` effect, so
+  atomic adds commute with each other and conflict with an unordered ordinary access; the old
+  value an `atom.add` returns depends on the order of the adds, so it is undefined (an error
+  only where it reaches an output or a concrete use). Every other `atom`/`red` lowers to
+  `LoweredInstr::UnmodeledAtomic`, which stops the run only where it executes (EfficientNMS
+  outside its ONNX-indices output never does).
 Together these lower 321 of the 400 plugin kernels (196 before). What still stops the others:
 `bar.red.{and,or}.pred` (56, `__syncthreads_and`/`_or` in the sorts and NMS), `cvt.pack.sat.s8`
 (16, int8 quantization), relaxed loads and stores (9) and NaN literals (6).

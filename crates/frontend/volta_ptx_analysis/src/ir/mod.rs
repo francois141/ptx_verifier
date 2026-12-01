@@ -1077,7 +1077,19 @@ pub enum LoweredInstr {
     /// Abort execution. Reaching this during evaluation is an analysis error.
     Trap,
 
-    /// An `atom` or `red`. Atomics are not modeled, so executing one stops the run as
+    /// A relaxed `atom.add` or `red.add` on shared or global memory: the event graph records a
+    /// commutative `Reduction(Add)`, and `atom`'s old value, which depends on the order of the
+    /// adds, is undefined in `dst` (an error only where it reaches an output or a concrete use).
+    AtomicAdd {
+        space: AddressSpace,
+        base: Operand,
+        offset: i64,
+        src: Operand,
+        ty: ScalarType,
+        dst: Option<RegId>,
+    },
+
+    /// Any other `atom` or `red`. These are not modeled, so executing one stops the run as
     /// unsupported; a kernel whose launch never reaches one is analyzed in full.
     UnmodeledAtomic { instruction: String },
 
@@ -1240,6 +1252,7 @@ define_instr_kinds!(
     MbarrierWaitParity,
     MbarrierWaitOnce,
     Trap,
+    AtomicAdd,
     UnmodeledAtomic,
     Nop,
 );

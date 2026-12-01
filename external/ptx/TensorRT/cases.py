@@ -409,6 +409,42 @@ def efficient_nms(name, boxes, selected=4096, fixed=False, check="REJECTED"):
 PAIRED_BOXES = tuple((float(k // 2), 0.0, k // 2 + 0.75, 1.0) for k in range(40))
 
 
+VOXEL = "plugin/common/kernels/voxelGeneratorKernels.cu"
+
+
+def voxel_features(name, points, max_points=32, features=11, values=5, fixed=False, check="REJECTED"):
+    """`generateFeatures_launch` (voxelGeneratorKernels.cu:359) for points of `values` values:
+    `generateFeatures_kernel` builds `features` = 5 + 3 + 3 per point from 5 values, and
+    `generateFeatures_kernel_4x` 4 + 3 + 3 from 4 (any other count is 5's path): one batch, one block of
+    4 pillars (4 x max_points threads), pillar p holding `points[p]` points at voxel (0, 0, p).
+    The plugin passes the pillar count in `params`, which the kernel clamps and writes back."""
+    pillars = len(points)
+    coords = tuple(v for p in range(pillars) for v in (0, 0, 0, p))
+    return Case(
+        name=name,
+        description=f"VoxelGenerator generateFeatures f32, {values}-value points, {pillars} pillars of up to "
+                    f"{max_points} points, "
+                    f"{features} features" + (", center.z at feature 10" if fixed else ""),
+        source=f"{VOXEL}:160 (generateFeatures_kernel), host generateFeatures_launch :359",
+        unit="volta_units/voxelGeneratorKernels_fixed.cu" if fixed else VOXEL,
+        symbol="26generateFeatures_kernel_4x" if values == 4 else "23generateFeatures_kernel",
+        args=(Int(1, "batch_size"), Int(pillars, "dense_pillar_num"), Ptr("voxel_features"),
+              Ptr("voxel_num_points"), Ptr("coords"), Ptr("params"), Float(0.25, "voxel_x"),
+              Float(0.25, "voxel_y"), Float(8.0, "voxel_z"), Float(-10.0, "range_min_x"),
+              Float(-10.0, "range_min_y"), Float(-3.0, "range_min_z"), Int(features, "voxel_features_size"),
+              Int(max_points, "max_points"), Int(pillars, "max_voxels"), Ptr("features")),
+        arrays=(Array("voxel_features", "in", "f32", (pillars, max_points, values)),
+                Array("voxel_num_points", "index", "i32", (pillars,), contents=tuple(points)),
+                Array("coords", "index", "i32", (pillars, 4), contents=coords),
+                Array("params", "index", "i32", (1,), contents=(pillars,)),
+                Array("features", "out", "f32", (pillars, max_points, features))),
+        grid=(-(-pillars // 4), 1, 1),
+        block=4 * max_points,
+        check=check,
+        control=fixed,
+    )
+
+
 CASES = [
     skip_layer_norm("skipln_small_f32_bias", "f32", 1, 24),
     skip_layer_norm("skipln_small_f32_nobias", "f32", 2, 24, bias=False, check="VERIFIED"),
@@ -454,6 +490,14 @@ CASES = [
     efficient_nms("efficient_nms_24_boxes_one_warp", PAIRED_BOXES[:24]),
     efficient_nms("efficient_nms_40_boxes_fixed", PAIRED_BOXES, fixed=True, check="VERIFIED"),
     efficient_nms("efficient_nms_24_boxes_fixed", PAIRED_BOXES[:24], fixed=True, check="VERIFIED"),
+    # TRT-4: center.z stored at [warp_size + 5], over another point's feature 4: 47 shared
+    # write-write conflicts and feature 10 left undefined. Every launch also races, benignly, on
+    # the clamped pillar count thread 0 writes back to params while the others read it (B-1),
+    # so the fix, which removes the 47 and the undefined outputs, is still REJECTED.
+    voxel_features("voxel_features_32_points_11", (5, 32, 3, 10)),
+    voxel_features("voxel_features_32_points_11_fixed", (5, 32, 3, 10), fixed=True),
+    voxel_features("voxel_features_32_points_10", (5, 32, 3, 10), features=10),
+    voxel_features("voxel_features_4x_32_points_10", (5, 32, 3, 10), features=10, values=4),
     # TRT-2: the transformed indices land past ScatterND's workspace from data rank 3
     scatter_transform_idx("scatternd_rank2_indices", 2, 1, 3),
     scatter_transform_idx("scatternd_rank4_indices_past_workspace", 4, 2, 3, check="ABORT"),

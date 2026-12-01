@@ -456,12 +456,9 @@ fn lower_parsed_instruction(
         }
         // Reaching a trap during evaluation is an analysis error
         ParsedInstruction::Trap => ctx.emit(LoweredInstr::Trap, predicate),
-        ParsedInstruction::Atom(_) | ParsedInstruction::Red(_) => ctx.emit(
-            LoweredInstr::UnmodeledAtomic {
-                instruction: format!("{instr:?}"),
-            },
-            predicate,
-        ),
+        ParsedInstruction::Atom(_) | ParsedInstruction::Red(_) => {
+            memory::lower_atomic(ctx, instr, predicate)
+        }
         ParsedInstruction::Other {
             kind: InstrKind::LdGlobalNc,
             modifiers,

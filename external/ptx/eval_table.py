@@ -67,7 +67,9 @@ FINDINGS = {  # finding -> substrings of the kernels (registry unit:symbol, or s
                  "ScatterND transformed indices written past the workspace (TRT-2)":
                  ["plugin/scatterPlugin/scatterLayer.cu:18transformIdxKernel"],
                  "EfficientNMS blockState rewritten before every thread read it (TRT-3, NVIDIA/TensorRT#4959)":
-                 ["plugin/efficientNMSPlugin/efficientNMSInference.cu:"]},
+                 ["plugin/efficientNMSPlugin/efficientNMSInference.cu:"],
+                 "VoxelGenerator center.z stored over another point's feature (TRT-4, NVIDIA/TensorRT#4960)":
+                 ["plugin/common/kernels/voxelGeneratorKernels.cu:"]},
     "TileLang": {"warp-specialize copy race (2)": ["matmul_warp_specialize_copy_gemm_0_1"],
                  "tcgen05 pipeliner stage-reuse race (2b)": ["gemm_sm100/matmul_kernel"]},
     # tritonbench/bugs.txt's numbering; each reproducing size has a control size that verifies
