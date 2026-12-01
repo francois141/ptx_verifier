@@ -2221,6 +2221,19 @@ impl<'p> Interpreter<'p> {
                 return Err(EvalError::TrapReached { thread: t, pc });
             }
 
+            LoweredInstr::AtomicAdd {
+                space,
+                base,
+                offset,
+                src,
+                ty,
+                dst,
+            } => {
+                let addr = self.effective_addr(t, pc, base, *offset)?;
+                let (space, addr) = resolve_space(*space, addr);
+                self.atomic_add(t, pc, space, addr, *ty, src, *dst)?;
+            }
+
             LoweredInstr::UnmodeledAtomic { instruction } => {
                 return Err(EvalError::Unsupported {
                     pc,
@@ -2732,6 +2745,18 @@ impl<'p> Interpreter<'p> {
         self.check_bounds(t, pc, space, addr, width)?;
         self.check_alignment(t, pc, space, addr, width)?;
         self.record_mem_access(t, pc, space, addr, width, None, origin);
+        self.read_cell(t, pc, space, addr, width)
+    }
+
+    /// Read `[addr, addr + width)` of a bounds-checked, aligned access, recording nothing.
+    fn read_cell(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        space: MemSpace,
+        addr: u64,
+        width: u64,
+    ) -> EvalResult<Value> {
         let memory = match space {
             MemSpace::Global => &self.global,
             MemSpace::Shared => &self.shared,
@@ -2878,6 +2903,44 @@ impl<'p> Interpreter<'p> {
             }
         }
         any
+    }
+
+    /// A relaxed `atom.add`/`red.add`: adds `src` into `[addr, addr + width)` as one
+    /// reduction effect, so atomic adds commute with each other but not with an unordered
+    /// ordinary access. The old value an `atom` returns depends on their order: undefined.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::eval) fn atomic_add(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        space: MemSpace,
+        addr: u64,
+        ty: ScalarType,
+        src: &Operand,
+        dst: Option<RegId>,
+    ) -> EvalResult<()> {
+        let width = ty.size_bytes() as u64;
+        self.check_bounds(t, pc, space, addr, width)?;
+        self.check_alignment(t, pc, space, addr, width)?;
+        let Value::Scalar(old) = self.read_cell(t, pc, space, addr, width)? else {
+            return Err(EvalError::Unsupported {
+                pc,
+                what: "an atomic add into a packed value".to_string(),
+            });
+        };
+        let old = self.canon_operand(pc, ty, old)?;
+        let operand = self.scalar_operand(t, pc, src)?;
+        let operand = self.canon_operand(pc, ty, operand)?;
+        let sum = self.eval_binop(t, pc, BinOp::Add, ty, old, operand)?;
+        self.record_reduction(t, pc, space, addr, width);
+        self.memory_mut(space, t)
+            .write(addr, width, Value::Scalar(sum))
+            .map_err(|e| EvalError::from_mem_access(t, pc, space, e))?;
+        if let Some(dst) = dst {
+            let undefined = self.arena.undefined();
+            self.write_reg(t, dst, Value::Scalar(undefined));
+        }
+        Ok(())
     }
 
     /// Bounds-check and write memory.

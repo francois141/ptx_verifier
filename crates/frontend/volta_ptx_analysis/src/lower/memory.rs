@@ -3,9 +3,10 @@
 
 use crate::frontend::ascii::AsciiSliceExt;
 use crate::frontend::ast::{
-    self, AddressBase, CpAsyncInstr, CpAsyncWaitGroupInstr, CvtaInstr, FromAscii, LdInstr,
-    MapaInstr, MemSemantics, MovInstr, Operand as AstOperand, ScalarType,
-    SharedStateSpaceQualifier, StInstr, StateSpace, VecWidth,
+    self, AddressBase, AtomInstr, AtomOp, CpAsyncInstr, CpAsyncWaitGroupInstr, CvtaInstr,
+    FromAscii, LdInstr, MapaInstr, MemSemantics, MovInstr, Operand as AstOperand,
+    ParsedInstruction, RedInstr, RedOp, ScalarType, SharedStateSpaceQualifier, StInstr, StateSpace,
+    VecWidth,
 };
 use crate::frontend::instr_parse::is_cache_perf_hint;
 use crate::frontend::lex::DottedIdent;
@@ -882,4 +883,79 @@ pub(super) fn lower_cp_async_mbarrier_arrive(
         predicate,
     )?;
     Ok(())
+}
+
+/// The modeled atomic: a relaxed (default-semantics) `atom.add` or `red.add` of a scalar on
+/// shared or global memory (`LoweredInstr::AtomicAdd`). Every other form lowers to
+/// `UnmodeledAtomic`, which stops the run only where it executes.
+pub(super) fn lower_atomic(
+    ctx: &mut LoweringContext,
+    instr: &ParsedInstruction,
+    predicate: Option<Predicate>,
+) -> LowerResult<()> {
+    let (semantics, space, ty, addr, src, dst) = match instr {
+        ParsedInstruction::Atom(AtomInstr {
+            semantics,
+            scope: _,
+            space,
+            op: AtomOp::Add,
+            ty,
+            dst,
+            addr,
+            src_b,
+            src_c: None,
+        }) => (*semantics, *space, *ty, addr, src_b, Some(dst)),
+        ParsedInstruction::Red(RedInstr {
+            semantics,
+            scope: _,
+            space,
+            op: RedOp::Add,
+            ty,
+            addr,
+            src,
+        }) => (*semantics, *space, *ty, addr, src, None),
+        _ => return lower_unmodeled_atomic(ctx, instr, predicate),
+    };
+    let modeled_space = matches!(space, None | Some(StateSpace::Global | StateSpace::Shared));
+    let modeled_type = matches!(
+        ty,
+        ScalarType::U32 | ScalarType::S32 | ScalarType::U64 | ScalarType::F32 | ScalarType::F64
+    );
+    if !matches!(semantics, MemSemantics::Relaxed | MemSemantics::Weak)
+        || !modeled_space
+        || !modeled_type
+    {
+        return lower_unmodeled_atomic(ctx, instr, predicate);
+    }
+    let (base, offset) = match addr {
+        AstOperand::Address(addr) => (ctx.resolve_address(addr)?, ctx.get_address_offset(addr)),
+        _ => (ctx.resolve_operand(addr)?, 0),
+    };
+    let space = ctx.convert_access_space(space, "atom")?;
+    let src = ctx.resolve_operand(src)?;
+    let dst = dst.map(|dst| ctx.resolve_dst(dst)).transpose()?;
+    ctx.emit(
+        LoweredInstr::AtomicAdd {
+            space,
+            base,
+            offset,
+            src,
+            ty,
+            dst,
+        },
+        predicate,
+    )
+}
+
+fn lower_unmodeled_atomic(
+    ctx: &mut LoweringContext,
+    instr: &ParsedInstruction,
+    predicate: Option<Predicate>,
+) -> LowerResult<()> {
+    ctx.emit(
+        LoweredInstr::UnmodeledAtomic {
+            instruction: format!("{instr:?}"),
+        },
+        predicate,
+    )
 }

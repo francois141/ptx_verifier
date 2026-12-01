@@ -137,9 +137,9 @@ pub enum AccessMode {
     Write,
 }
 
-/// The memory-model kind of an effect. The PTX and AMD analyses reject atomics and reductions,
-/// so they record `Ordinary` and `Mbarrier`; checkers must not apply non-atomic rules to the
-/// others.
+/// The memory-model kind of an effect. The PTX analysis records `Ordinary`, `Mbarrier` and, for
+/// a relaxed `atom.add`/`red.add`, `Reduction(Add)`, rejecting other atomics; the AMD analysis
+/// records `Ordinary` and `Mbarrier`. Checkers must not apply non-atomic rules to `Atomic`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OrderingKind {
     Ordinary,

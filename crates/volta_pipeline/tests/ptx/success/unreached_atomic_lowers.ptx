@@ -2,7 +2,7 @@
 .target sm_100a
 .address_size 64
 
-// An atom.global.add on a path the launch does not take (param 2 is 0): atomics are not
+// An atom.global.exch on a path the launch does not take (param 2 is 0): exchanges are not
 // modeled, but lowering accepts them and only executing one stops the run. out[0] = in[0].
 .visible .entry k(
     .param .u64 k_param_0,
@@ -20,7 +20,7 @@
     ld.param.u32 %r1, [k_param_2];
     setp.eq.s32 %p1, %r1, 0;
     @%p1 bra $L_skip;
-    atom.global.add.u32 %r2, [%rd2], 1;
+    atom.global.exch.b32 %r2, [%rd2], 1;
 $L_skip:
     ld.global.f32 %f1, [%rd1];
     st.global.f32 [%rd2], %f1;

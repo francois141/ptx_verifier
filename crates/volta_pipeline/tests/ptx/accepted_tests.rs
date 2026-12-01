@@ -810,8 +810,8 @@ fn test_cvt_integer_rounding_bmsk_and_set() {
     analyze!("success/cvt_integer_rounding_bmsk_and_set", config);
 }
 
-/// `atom` lowers though atomics are not modeled: only executing one stops the run, so a
-/// kernel whose launch skips it (EfficientNMS outside its ONNX output) is analyzed in full.
+/// An atomic other than an add lowers though it is not modeled: only executing one stops the
+/// run, so a kernel whose launch skips it is analyzed in full.
 #[test]
 fn test_unreached_atomic_lowers() {
     let mut config = AnalysisConfig::new((1, 1, 1));
@@ -825,6 +825,21 @@ fn test_unreached_atomic_lowers() {
         ParamValue::Int(0),
     ];
     analyze!("success/unreached_atomic_lowers", config);
+}
+
+/// Relaxed `atom.add` and `red.add` from two warps into shared and global memory are
+/// reductions that commute, so they need no order among themselves; the barrier orders them
+/// before thread 0's reads.
+#[test]
+fn test_atomic_add_reduces_across_warps() {
+    let mut config = AnalysisConfig::new((64, 1, 1));
+    config.arrays = vec![
+        array("in", 0x10000, 4, 64, ArrayKind::Input),
+        array("out", 0x20000, 4, 2, ArrayKind::Output),
+        array("acc", 0x30000, 4, 1, ArrayKind::InputOutput),
+    ];
+    config.params = ["in", "out", "acc"].map(|name| ParamValue::ArrayPtr(name.to_string())).to_vec();
+    analyze!("success/atomic_add_reduces_across_warps", config);
 }
 
 /// `call vprintf` is lowered as a no-op returning 0: device printf's output is not modeled.

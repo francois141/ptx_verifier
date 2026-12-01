@@ -8,8 +8,8 @@ use volta_graph::{
     AccessMode, ArrivalOrdering, AsyncOpId, AsyncOpKind, BarrierArrivals as GraphArrivals,
     BarrierWait, BlockedOn, BlockedThread, BulkWaitScope, CollectiveSide, ContributionKind, Effect,
     EventId, Footprint, GenerationEvidence, GenerationId, GenerationKind, GroupWait, MbarrierState,
-    MemberOrdering, OperandRole, OrdinaryAccess, Parity, ProgramPoint, Proxy, Space, StoredValue,
-    SyncObjectId, SyncObjectKind, ThreadIx,
+    MemberOrdering, OperandRole, OrdinaryAccess, Parity, ProgramPoint, Proxy, ReductionOp, Space,
+    StoredValue, SyncObjectId, SyncObjectKind, ThreadIx,
 };
 
 use crate::eval::interp::{BarrierArrivals, Interpreter, Status};
@@ -144,6 +144,20 @@ impl Interpreter<'_> {
             None => Effect::Read,
         };
         self.record_access(t, pc, space, addr, width, effect, origin);
+    }
+
+    /// Record `t`'s atomic add into `[addr, addr + width)`, a reduction that commutes with
+    /// every other add.
+    pub(in crate::eval) fn record_reduction(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        space: MemSpace,
+        addr: u64,
+        width: u64,
+    ) {
+        let effect = Effect::Reduce(ReductionOp::Add);
+        self.record_access(t, pc, space, addr, width, effect, AccessOrigin::Thread);
     }
 
     /// Record `t`'s mbarrier operation on the 8-byte object at shared address `addr`.
