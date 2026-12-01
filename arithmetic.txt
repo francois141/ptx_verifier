@@ -1,0 +1,629 @@
+ARITHMETIC LIFTING IN VOLTA
+How integer and bitwise instructions on float data become real-valued expressions
+
+Written from a reading of the code on 2026-11-30 (branch `claude`). Line numbers are
+those of that day and will drift. Nothing here was established by running a kernel;
+the outputs quoted are the checked-in `.out` snapshots.
+
+Contents
+  1. The problem
+  2. The model: what a value is
+  3. The four stages of lifting
+  4. Tutorial: three tricks followed end to end
+  5. Catalogue of every trick
+  6. Why this is ISA independent
+  7. Things to double check
+
+
+======================================================================================
+1. THE PROBLEM
+======================================================================================
+
+A compiler does not always use the floating point unit for float work. To negate an
+f32 it may flip bit 31 with an integer xor. To turn a bf16 into an f32 it shifts the
+word left by 16. To test for -infinity it compares the bits with 0xFF800000. To
+compute log it subtracts two bit patterns and masks out the exponent field.
+
+Volta's decision procedure (crates/backend/volta_equivalence/src/canon/) reasons
+about reals: polynomials, exponentials, max and min. A bitwise operation is an opaque
+atom to it (canonicalize.rs:178-180: BitAnd, BitOr, BitXor are `Atom::Uninterp`). So
+
+    kernel:  xor(x, 0x80000000)        spec:  -x
+
+are two different things unless someone has already said that the xor is a negation.
+Lifting is that step: each integer trick on float data is replaced by the real
+operation it computes, before the decision procedure sees it. When no real operation
+can be named, Volta keeps the bitwise node or stops with an error. It never guesses.
+
+
+======================================================================================
+2. THE MODEL: WHAT A VALUE IS
+======================================================================================
+
+Every trick below follows from three rules.
+
+Rule 1. A symbolic value is a real. It has no bits.
+  An input element `in[3]` is an unknown real number. There is no expression for
+  "bit 17 of in[3]". Any instruction that needs the bits of a symbolic value must
+  either be recognised as a real operation or be rejected.
+
+Rule 2. A concrete integer is a bit pattern until an instruction reads it.
+  The constant 0x3F800000 is the integer 1065353216 to `add.u32` and the float 1.0
+  to `add.f32`. The decoding happens at the reader, at the reader's type
+  (PTX: `decode_float_bits`, eval/float_bits.rs:15; AMD: `as_f32`, eval/wave.rs:1484).
+  So a `mov.b32 %f1, %r1` between an integer and a float register costs nothing:
+  registers hold values, not encodings.
+
+Rule 3. Floats are exact reals.
+  No rounding, no NaN, one zero. A NaN bit pattern is an error at every point where
+  bits are decoded. A float-to-float conversion is the identity. This is by design
+  and it is what makes many tricks exact: with no NaN and one zero, two float words
+  hold the same bits exactly when they hold the same real.
+
+A register that packs several floats keeps each one as its own real:
+
+  PTX   Value::Scalar(e) | Pair(lo, hi) | Quad(l0, l1, l2, l3)
+        (crates/frontend/volta_ptx_analysis/src/eval/value.rs:18)
+        Pair = 2x16 in a .b32 or 2x32 in a .b64; Quad = 4x8, 4x16 or 4x32.
+  AMD   Word::Value(e) | Word::Bf16 { low, high }
+        (crates/frontend/volta_amd_analysis/src/eval/word.rs:9)
+        and an f64 held in two VGPRs as VectorValue::F64Low / F64High of one value
+        (eval/wave.rs:95).
+  NKI   no packing and no bits at all: every tile element is a real.
+
+Packed lanes are never bit-encoded. A shift or a mask on a packed register is
+therefore not arithmetic: it moves lanes around or drops them.
+
+
+======================================================================================
+3. THE FOUR STAGES OF LIFTING
+======================================================================================
+
+    PTX text        AMD assembly        NKI Python
+       |                 |                  |
+  [1]  frontend interpreters (one per ISA)
+       know the opcodes, the lane layout, the shift-count rules.
+       Build TYPED full expressions; move lanes; recognise idioms
+       that need to know what an instruction does.
+       |
+       v        symbolic_full: nothing folded, every operation has a Type
+  [2]  volta_expr::lower  (shared)
+       type-directed: sign masks, fma, rcp, tanh, sigmoid, copysign,
+       median, exp2/log2, prmt, bitfield patterns.
+       |
+       v        symbolic_simplified: constructors fold exactly
+  [3]  rewrite_activations  (shared, applied to both sides)
+       GELU, Hardtanh, LeakyReLU, Softshrink, ELU, denormal exp,
+       accurate expf.
+       |
+       v
+  [4]  canon  (volta_equivalence)
+       polynomials and exponentials; whatever is still bitwise is opaque.
+
+The lifting is progressive because each stage only uses what it can know:
+
+  Stage 1 knows the instruction. It decides WHICH value is float data and where the
+  lanes are, and it writes that down as the operation's Type: Float(w), Int(sign, w),
+  Bits(w), Pred, Real.
+
+  Stage 2 knows only the Type. `float_under_mask` (crates/volta_expr/src/lower.rs:539)
+  asks one question: is this operation typed Float(w), and is the other operand the
+  sign mask of width w? It never asks which instruction produced the node.
+
+  Stage 3 knows only shapes of real expressions.
+
+One mechanism ties stages 1 and 2 together. The full arena folds nothing, but each
+operation records its VALUE: what lowering would make of it when that is a constant,
+one of its operands or an input element. It is computed by running the real
+`lower_operation` over placeholders in a scratch arena
+(crates/volta_expr/src/symbolic_full/value.rs:19). So when an interpreter asks
+`as_i64(e)` it gets exactly the constant that lowering will produce later. The
+interpreter and lowering cannot disagree about a fold, because there is one fold.
+
+A safety net closes stage 2: a bitwise operation that survives lowering must be a
+32-bit word operation, else `LowerError::BitwiseWidth` (lower.rs:73-77). One opaque
+atom denotes one function only at one width.
+
+
+======================================================================================
+4. TUTORIAL: THREE TRICKS FOLLOWED END TO END
+======================================================================================
+
+--------------------------------------------------------------------------------------
+4.1  Negation without the FPU: xor with the sign bit
+--------------------------------------------------------------------------------------
+
+An IEEE float is sign | exponent | mantissa, the sign in the top bit. Flipping that
+bit negates the value and touches nothing else. So a compiler writes
+
+    v_xor_b32  v1, 0x80000000, v0          ; AMD, v0 = in[lane]
+
+Step 1, frontend. `bin_op_values` (volta_amd_analysis/src/eval/arithm.rs:141) calls
+`sign_bit_op` (arithm.rs:664) before anything else. One operand is the concrete
+word 0x80000000, the other is not concrete and not undefined, so by Rule 1 it is an
+f32. The function builds
+
+    BitXor(in[lane], 0x80000000)   typed Float(32)
+
+The node is still an xor. What the frontend added is the type. Without this branch
+the instruction would stop at arithm.rs:162-165 with `SymbolicWord`: an integer
+operation on a value whose bits are unknown.
+
+Step 2, lowering. The `BitXor` arm (lower.rs:279-285) calls
+`float_under_mask(.., SignMask::Flip)`. The type is Float(32), the constant's low 32
+bits equal 1 << 31, and the other operand can be a float's value (not an integer
+constant, a predicate or undefined). Result: `neg(x)`.
+
+Step 3, canon. Neg is ordinary algebra, -1 * x. A spec that says `-x[i]` reaches the
+same polynomial. Equal.
+
+The same arm handles every width: `SignMask::word(bits)` (lower.rs:528) is
+`1 << (bits - 1)`, so it is 0x8000 for f16 or bf16, 0x80 for fp8 and 1 << 63 for f64.
+The mirror arm (lower.rs:271-277) turns `x & 0x7fffffff` typed Float into `|x|`.
+
+What if both operands are concrete, `0x3F800000 ^ 0x80000000`? `sign_bit_op` returns
+None, the plain B32 xor is built, its recorded value is the integer 0xBF800000, and
+the next float reader decodes that as -1.0 (Rule 2). Both paths give -1.0.
+
+Where PTX stands. `xor.b32 x, 0x80000000` on a symbolic scalar is NOT lifted. `.b32`
+is untyped bits, so `eval_xor` (volta_ptx_analysis/src/eval/arithm.rs:170) builds the
+xor typed Bits(32), which lowering keeps opaque, and logs a warning that says to use
+`neg.f32`, the instruction PTX has for a float negation.
+PTX does reach the lowering arm in one case, FP8: `xor.b32 q, 0x80808080` on a
+four-byte Quad becomes one `BitXor(lane, 0x80)` typed Float(8) per byte
+(`quad_bitwise_binop`, arithm.rs:1264-1315), and lowering negates each lane. A mask
+that changes anything but a sign bit in some byte is an error.
+
+--------------------------------------------------------------------------------------
+4.2  The 16-bit shift: bf16 to f32 with no conversion instruction
+--------------------------------------------------------------------------------------
+
+A bf16 is, by definition, the upper 16 bits of an f32. So the f32 with the same
+value is the bf16 shifted left by 16, with zeros below. nvcc uses exactly that.
+The fixture crates/volta_pipeline/tests/ptx/success/bf16_pair_widened_by_shift_and_mask.ptx:
+
+    ld.global.u32 %r1, [%rd1];        // two bf16 elements in one word
+    shl.b32 %r2, %r1, 16;             // low one, widened
+    and.b32 %r3, %r1, -65536;         // high one, widened  (-65536 = 0xffff0000)
+    mov.b32 %f1, %r2;
+    mov.b32 %f2, %r3;
+    add.f32 %f3, %f1, %f2;
+    st.global.f32 [%rd2], %f3;
+
+Its snapshot is `out[0] = (in[0] + in[1])`. No shift, no mask. Here is how.
+
+  ld.global.u32   The array has 2-byte elements, so memory holds two 2-byte granules,
+                  in[0] and in[1]. A 4-byte read finds no 4-byte granule and combines
+                  the two halves (eval/memory.rs:74-97):
+                      %r1 = Pair(in[0], in[1])
+
+  shl.b32 .., 16  `pair_bitwise_binop` (arithm.rs:1013). A logical shift of a pair
+                  by exactly half its width moves a lane and zero-fills
+                  (arithm.rs:1065-1089):
+                      Pair(lo, hi) << 16  =  Pair(0, lo)
+                      Pair(lo, hi) >> 16  =  Pair(hi, 0)
+                      %r2 = Pair(0, in[0])
+                  Any other amount, or an arithmetic shift, is an error.
+
+  and.b32 .., 0xffff0000
+                  The constant splits into two lane masks, 0x0000 and 0xffff. A lane
+                  under all ones is kept, a lane under zero becomes 0
+                  (arithm.rs:1114-1139):
+                      %r3 = Pair(0, in[1])
+                  A mask that cuts inside a lane is an error.
+
+  mov.b32         A pair passes through a mov untouched (interp.rs:916).
+
+  add.f32         The add wants a scalar. `scalar_operand` (interp.rs:2355) sees a
+                  pair in a 32-bit register whose low half is the constant 0 and
+                  whose high half is symbolic, and returns the high half
+                  (interp.rs:2382-2390): the word `hi:0` IS the f32 equal to hi.
+                      %f3 = in[0] + in[1]
+
+The pair `(0, fp)` is the whole trick: the frontend never computed a shift, it
+reordered two lanes and then read a word with a zero low half as one float.
+
+AMD does the same thing with its own opcodes and its own type:
+
+    v_lshlrev_b32 v1, 16, v0     Bf16{low, high} -> Bf16{low: 0, high: low}
+                                 (volta_amd_analysis/src/eval/bf16.rs:166-178)
+    then any f32 reader          `Word::value`: a zero low half means the word is
+                                 the f32 its high half encodes (eval/word.rs:32-38)
+
+--------------------------------------------------------------------------------------
+4.3  The exponent field: libdevice's logf
+--------------------------------------------------------------------------------------
+
+For a positive normal f32, bits(v) = (E + 127) * 2^23 + m, with E the exponent and
+m the 23-bit mantissa. libdevice's logf reduces v to a mantissa near 1 like this:
+
+    t = bits(v) - bits(c)            // integer subtract, c a constant such as 2/3
+    f = t & 0xff800000               // keep the top 9 bits
+    w = bits(v) - f                  // integer subtract, then read as a float
+
+Arithmetic on the bits: t = (Ev - Ec) * 2^23 + (mv - mc). When mv < mc the subtract
+borrows one from the exponent field. Either way the top bits of t hold exactly
+floor(log2(v / c)), because v / c lies in [1, 2) times 2^(Ev - Ec) exactly when
+mv >= mc. So
+
+    f = 2^23 * k      with  k = floor(log2(v / c))
+    w = v * 2^-k      (subtracting k from the exponent field divides by 2^k)
+
+Volta recognises both steps (volta_ptx_analysis/src/eval/float_fields.rs):
+
+  `exponent_field` (line 24)  an `and` with 0xff800000 whose other operand is
+        `v - const` or `v + const`, v a float value and the constant the bits of a
+        positive normal f32. Result: 2^23 * floor(log(v / c) / log 2), typed s32.
+  `mantissa` (line 58)  an integer `sub` of v and exactly that field of the same v.
+        Result: v * exp(-k * log 2).
+
+`eval_binop` tries these before building the generic node (arithm.rs:80-90). The
+kernel's range reduction is then built from real operations (log, floor, exp)
+where it would otherwise be two opaque masks.
+
+AMD gets a float's exponent from an instruction instead of a bit trick:
+`v_frexp_exp_i32_f32` is `floor(log2 |x|) + 1` (`frexp_exponent`, arithm.rs:841),
+the same floor-of-log2 shape.
+
+
+======================================================================================
+5. CATALOGUE OF EVERY TRICK
+======================================================================================
+
+Paths are relative to crates/. "Exact when" states what makes the reading sound;
+where the condition fails the code falls through to the generic node or errors.
+
+--------------------------------------------------------------------------------------
+5.A  Shared lowering              volta_expr/src/lower.rs
+--------------------------------------------------------------------------------------
+
+A1  Sign flip.  x ^ signmask, typed Float(w)  ->  -x                     (279-285, 539)
+    Exact when the mask is exactly bit w-1 and x is not an integer constant.
+A2  Sign clear. x & ~signmask, typed Float(w) ->  |x|                    (271-277)
+A3  fma(a, b, c)   ->  a * b + c                                         (354)
+A4  rcp(a)         ->  1 / a          rsqrt(a) -> 1 / sqrt(a)            (348, 257)
+A5  tanh(a)        ->  (e^2a - 1) / (e^2a + 1)                           (366)
+    so canon reasons about it as exponentials, not an opaque atom.
+A6  sigmoid(a)     ->  1 / (1 + e^-a)                                    (377)
+A7  copysign(m, s) ->  s >= 0 ? |m| : -|m|                               (417)
+A8  median3(a,b,c) ->  max(min(a,b), min(max(a,b), c)); with two constants,
+    the clamp min(max(x, low), high) a spec writes                        (387)
+A9  exp2(a)        ->  exp(a * ln2), and the compilers' exp(v) idiom
+    exp2(v * log2e) -> exp(v), log2e matched within f32 rounding          (432, 486)
+A10 log2(a)        ->  log(a) / ln2; and log2(v) * ln2 -> log(v)          (468, 444)
+    `ln2` is the exact reciprocal of f32's log2(e) (477), so
+    exp2(log2(x)) cancels exactly.
+A11 prmt(a, b, sel) -> the or of four extracted, shifted bytes; a sign-filled
+    byte is its source's top bit times 0xff                               (323)
+A12 Single input bit (BitDelta's sign decode).   lower/bit_delta_pattern.rs
+    A node `x & 2^s` whose bit s, traced back through shl, lshr, and, xor and prmt,
+    is one bit of one input word (or its complement) becomes
+        scale * ((word >> offset) & 1)       or   scale * (1 - bit)
+    The tracer (lower/word_bits.rs) evaluates one bit symbolically as
+    "constant xor a set of input bits"; a bit xored twice cancels. Bit 31 is
+    excluded: its numeric value depends on signedness.
+A13 Width guard: any bitwise node left over must be 32-bit              (73-77)
+
+--------------------------------------------------------------------------------------
+5.B  Simplified constructors      volta_expr/src/symbolic_simplified/build.rs
+--------------------------------------------------------------------------------------
+
+Exact folds over the rationals plus +-inf. The ones that undo compiler idioms:
+
+B1  Sign select.  (v != 0) ? ((v > 0) ? c : -c) : 0  ->  sign(v) * c      (775)
+    the setp/selp/selp chain a sign() compiles to.
+B2  Compare with infinity folds when the other side is provably finite     (641)
+    (masked softmax's `m == -inf` of a max of real logits).
+B3  Compare with zero folds when the other side is provably positive       (662)
+    (a softmax denominator's `sum == 0`).
+B4  -inf seeds vanish: max(-inf, x) = x, exp(-inf) = 0, 0 * x = 0,
+    inf + x = inf for a non-constant x                          (256, 222, 141, 69)
+    FlashAttention's running max starts at -INFINITY.
+B5  round, trunc and floor of an integer-valued node are the identity      (355-400)
+B6  to_float of an integer constant is that exact rational                 (825)
+
+--------------------------------------------------------------------------------------
+5.C  Post-lowering rewrites       volta_expr/src/symbolic_simplified/rewrite/
+--------------------------------------------------------------------------------------
+
+Applied to both sides of an equivalence check (rewrite.rs).
+
+C1  gelu.rs          PyTorch's tanh GELU in four compiled arrangements -> Gelu(x)
+C2  hardtanh.rs      two selects -> min(max(x, low), high)
+C3  leaky_relu.rs    x > 0 ? x : s*x -> max(x, 0) + s * min(x, 0)
+C4  softshrink.rs    select chain -> max(x - l, 0) + min(x + l, 0)
+C5  elu.rs           ELU, CELU, SELU select -> max/min form
+C6  denormal_exp.rs  LLVM's guard  c ? K * exp(u + d) : exp(u)  ->  exp(u)
+C7  accurate_exp.rs  CUDA's accurate expf  ex2(u*H + u*L - n) * 2^n  ->  exp(u)
+
+--------------------------------------------------------------------------------------
+5.D  PTX frontend                 frontend/volta_ptx_analysis/src/eval/
+--------------------------------------------------------------------------------------
+
+Reading bits as values
+D1  A concrete word read at a float type is decoded there: f16, bf16, f32, tf32,
+    f64, e4m3, e5m2; NaN is an error             (float_bits.rs:15; arithm.rs:493)
+D2  A concrete word in a packed type decodes into two lanes   (float_bits.rs:91,
+    interp.rs:2438)
+D3  A concrete word stored to a float-dtype output reads back as that float
+    (TensorRT-LLM's 0xff800000 masked logit)                  (interp.rs:642-648)
+D4  cvt float -> float is the identity; the source is still decoded at its own
+    format                                                    (arithm.rs:912)
+D5  cvt with integer rounding of to_float(n) is n             (arithm.rs:951)
+
+Integers
+D6  Concrete integer ops are exact at the instruction's width and signedness
+                                                              (arithm.rs:266, 1382)
+D7  add, sub, mul keep a concrete side as written: only its value mod 2^N
+    matters, so `add.u32 %r, %sym, -1` keeps -1               (arithm.rs:56-65)
+D8  mul.hi -> (a * b) >> bits, up to 32 bits; 64-bit only when concrete
+                                                              (arithm.rs:684, 698)
+D9  Symbolic integer division is rejected: PTX truncates, the rational Div would
+    prove (x / 2) * 2 = x                                     (arithm.rs:67-78)
+
+Packed lanes (the "shift by 16" family)
+D10 Double-width load of two half-width granules -> Pair; four bytes -> Quad;
+    half-width load of a pair -> that half                    (memory.rs:74-263)
+D11 Zero-extension of a symbolic value to twice its width -> Pair(v, 0):
+    `cvt.u64.u32`, `cvt.u32.u16`, a narrow unsigned load      (arithm.rs:593)
+D12 Shift of a pair by half its width moves a lane, zero-fills
+    Pair(lo, hi) << h = Pair(0, lo);  >> h = Pair(hi, 0)      (arithm.rs:1065-1089)
+D13 `and` of a pair with a lane mask keeps or clears whole lanes
+                                                              (arithm.rs:1114-1139)
+D14 `or` of two pairs merges lanes when one side's lane is 0: `shl 16; or`
+    packs two halves into one word                            (arithm.rs:1090-1113)
+D15 A pair (0, hi) in a 32-bit register read as a scalar is hi: bf16 widened to
+    f32                                                       (interp.rs:2382-2390)
+D16 Two concrete integer halves read as a scalar recombine their bits exactly
+                                                              (interp.rs:2364-2381, 2413)
+D17 Integer narrowing of a pair or quad keeps its low lanes: `cvt.u32.u64`,
+    `cvt.u16.u32`, `cvt.u16.u64`                              (interp.rs:1364-1385)
+D18 A store at half the register width keeps the pair's low lane (ISA 9.4.1)
+                                                              (arithm.rs:533-537)
+D19 Shift of a 4x16 quad by 16, 32 or 48 moves lanes          (arithm.rs:1320)
+D20 Funnel shift `shf` of pairs by 0, 16 or 32 selects lanes; by 16 it is
+    Pair(lo.high, hi.low)                                     (arithm.rs:1172-1183)
+D21 prmt of two pairs with selector bytes 0x10, 0x32, 0x54, 0x76 picks whole
+    halves (Triton's 0x5410 / 0x7632 interleave)              (interp.rs:974-990)
+D22 prmt source that is a pair with a zero high half is the scalar it holds
+                                                              (interp.rs:962-967)
+D23 selp of pairs selects each half; an unwritten register on the other side is
+    two undefined halves                                      (interp.rs:1338-1342, 2329)
+D24 `mov {lo, hi}, r` and `mov r, {lo, hi}` distribute or collect lanes with no
+    bit work; four constant 16-bit lanes of a .b64 are one number
+                                                              (interp.rs:1555-1651, 2421)
+D25 Packed arithmetic (f16x2, bf16x2, f32x2) runs once per lane
+                                                              (interp.rs:1099-1106)
+D26 A concrete scalar granule splits exactly for a half-width access
+                                                              (interp.rs:3000)
+D27 A pair granule over two narrow output elements is two outputs
+                                                              (interp.rs:652-662)
+
+Float facts read off the bits
+D28 FP8 sign flip: `xor.b32 q, 0x80808080` on a Quad negates each byte lane
+    (through A1)                                              (arithm.rs:1264-1315)
+D29 `and.b32 x, 0x7fffffff` of a float operation -> |x|       (arithm.rs:715)
+D30 `setp.eq.b32 x, imm` of a float operation -> x == float(imm): bit equality
+    is value equality (nvcc's `sum == -INFINITY`)             (arithm.rs:742)
+D31 `setp.lt.u32 x, bits(f)` for positive f -> 0 <= x and x < f; against +inf's
+    bits -> 0 <= x. Positive floats order like their bits     (float_fields.rs:105)
+D32 Sign transfer `(x & sign) | y` -> x < 0 ? -|y| : y        (arithm.rs:126)
+D33 Exponent field `(v - bits(c)) & 0xff800000`
+    -> 2^23 * floor(log2(v / c))                              (float_fields.rs:24)
+D34 Mantissa `v - field` -> v * 2^-k                          (float_fields.rs:58)
+D35 Exponent build `bits(j) << 23`, j = fma(sat t, c, 1.5 * 2^23 + b)
+    -> 2^(j - 12583039). The magic number 1.5 * 2^23 makes the low mantissa bits
+    of j hold the integer b + c*t; exact while 1 <= b and b + c <= 254
+                                                              (float_fields.rs:143)
+D36 lop3 with symbolic operands: Shannon expansion into masked xors, exact
+    bitwise                                                   (arithm.rs:225)
+D37 `lop3 q, 0x80008000, 0xbc00bc00, 0x6a`, that is (q & signs) ^ (-1.0, -1.0)
+    -> Pair(2 * bit15(q) - 1, 2 * bit31(q) - 1)               (arithm.rs:195)
+
+No NaN, no rounding
+D38 Unordered comparisons equal their ordered ones; `num` is true, `nan` false
+                                                              (arithm.rs:842-851)
+D39 `.relu` -> max(r, 0); `.sat` -> min(max(r, 0), 1)         (arithm.rs:881)
+D40 `set` -> select(cond, 1.0 or all ones, 0)                 (interp.rs:1450-1473)
+D41 Predicate xor -> inequality                               (arithm.rs:380)
+D42 nvcc's call sequence for `__symexpf` collapses to Exp at lowering
+                                                              (lower/control.rs:15)
+
+Deliberately not lifted
+D43 `xor.b{16,32,64}` of a symbolic scalar with the sign mask stays opaque and
+    warns                                                     (arithm.rs:170)
+D44 Errors instead of guesses: a symbolic value stored or sign-extended below
+    its register width, `or` of two symbolic lanes, a mask inside a lane, a
+    shift by other than half, `brev` or `bfind` of a symbolic word.
+
+--------------------------------------------------------------------------------------
+5.E  AMD frontend                 frontend/volta_amd_analysis/src/eval/
+--------------------------------------------------------------------------------------
+
+Reading bits as values
+E1  An f32 reader decodes a concrete word; a symbolic value is a real
+                                                              (wave.rs:1484)
+E2  Integer and bitwise ops require concrete words, else `SymbolicWord`
+                                                              (arithm.rs:162-165)
+E3  abs and neg input modifiers are Abs and Neg nodes         (wave.rs:1499)
+E4  An f64 lives in a VGPR pair as one value; two concrete words decode as one
+    f64; a broken pair is an error                            (wave.rs:1128)
+
+Sign bit
+E5  `v_xor_b32 x, 0x80000000` and `v_and_b32 x, 0x7fffffff` of a symbolic x are
+    typed F32, so A1 and A2 make them -x and |x|              (arithm.rs:664)
+E6  `v_bfi_b32` with mask 0x7fffffff or 0x80000000 is copysign:
+    sign < 0 ? -|m| : |m|                                     (arithm.rs:476)
+E7  `v_cmp_{eq,ne}_u32` with a symbolic f32 word compares reals
+                                                              (arithm.rs:1383)
+
+Word selects                                                  word_select.rs
+E8  A select between two concrete words under a symbolic condition stays a
+    select of WORDS. Only the reader says whether they are floats or integers:
+    an f32 reader decodes each branch (wave.rs:1490), an integer op is
+    distributed over the branches, so a sign-bit xor of `c ? 1.0 : 2.0` is
+    `c ? -1.0 : -2.0`                                         (word_select.rs:46)
+E9  A concrete word selected against a real is the f32 its bits encode
+                                                              (arithm.rs:397-401)
+
+Selects that are really something else                        arithm.rs
+E10 `x == y ? y : x` -> x                                     (1443)
+E11 A select whose condition orders its two branches, one a constant
+    -> max or min (a clamp)                                   (1411)
+E12 LLVM's expf range guard, select(u < bound, 0, exp(u)) and the +inf twin
+    -> exp(u): the bounds lie where an f32 result is already 0 or inf (999)
+E13 OCML's denormal-safe roots  c ? k * r(v * s) : r(v)  ->  r(v)
+    when k^2 = s (rsqrt) or k^2 * s = 1 (sqrt), checked on exact rationals (1070)
+
+Exponents                                                     arithm.rs
+E14 frexp exponent of symbolic x: floor(log2 |x|) + 1, typed I32  (841)
+E15 frexp mantissa: x * 2^-e                                  (810-819)
+E16 Integer add and sub of such exponents and concrete words stay exact I32
+    arithmetic                                                (860)
+E17 ldexp by a concrete exponent multiplies by the exact constant 2^e  (1200)
+E18 ldexp by a symbolic exponent: the integer part scales exactly, only the
+    symbolic part goes through exp2                           (1149, 1162)
+E19 LLVM's accurate expf, exp2((h - r) + l) * 2^r with r = rndne(h), h = x * c_hi,
+    l = fma(x, c_lo, fma(x, c_hi, -h))  ->  exp2(x * (c_hi + c_lo))   (927)
+E20 LLVM's denormal-safe exp2: exp2(rest + (c ? s1 : s0)) * 2^(c ? k1 : k0)
+    -> exp2(rest + s1 + k1) when s1 + k1 = s0 + k0            (exp2_range.rs:18)
+E21 `v_cvt_i32_f32` of a rounded real keeps the rounded real as a symbolic I32
+                                                              (793-798)
+
+bf16 halves                                                   bf16.rs
+E22 `v_lshlrev_b32 16`  {low, high} -> {0, low}               (166-178)
+E23 `v_lshrrev_b32 16`  {low, high} -> {high, 0}              (197-209)
+E24 A word with a zero low half is the f32 of its high half   (word.rs:32-38)
+E25 `v_and_b32` with 0xffff0000 or 0x0000ffff keeps one half  (40-64)
+E26 `v_and_b32` with a mask inside the low half is a bit field of a bf16;
+    `field == 0x7f80` (the inf-or-NaN test) folds to false    (60; word.rs:69)
+E27 `v_xor_b32 0x80008000` negates both halves                (144-163)
+E28 `v_or_b32`, `v_or3_b32` pack halves when each half is nonzero in at most
+    one source: (b << 16) | (a & 0xffff)                      (398-442)
+E29 `v_perm_b32 0x07060302` packs the high halves of two f32 words: two f32
+    truncated to bf16, exact since nothing rounds             (350)
+E30 `v_perm_b32` picking whole aligned halves                 (374)
+E31 `v_bfe_{u,i}32 x, 0 or 16, 16` extracts one half          (79-102)
+E32 `v_alignbit_b32 a, b, 16` is {b.high, a.low}              (105-120)
+E33 `v_bfi_b32` with a half-word mask takes one half from each source (123-142)
+E34 Select of two pairs selects each half; when the condition orders the two
+    it is max or min (a compiled __hmax)                      (531-597)
+E35 SDWA half-word sources read one half directly             (231-346)
+E36 `v_cvt_pk_bf16_f32` packs two reals as a pair, no rounding  (interp.rs:735)
+E37 A store of the high 16 bits stores the high half          (interp.rs:904)
+
+Control and predicates
+E38 Predicate and/or/not/xor fold constants, repeats and complements
+                                                              (simplify.rs)
+E39 An if/else on a symbolic comparison makes EXEC a predicate per lane; each
+    guarded write is select(p, new, old)                      (divergence.rs)
+E40 Ordered and unordered f32 compares are `true` and `false` (arithm.rs:1494)
+
+fp8
+E41 `v_cvt_pk_{fp8,bf8}_f32` encodes constants only; a symbolic source is
+    `UnmodeledFp8`                                            (arithm.rs:1209, 1251)
+
+--------------------------------------------------------------------------------------
+5.F  Trainium (NKI)
+--------------------------------------------------------------------------------------
+
+Nothing to lift. NKI instructions are named real operations on tiles, a tile's
+dtype is not modelled, and the interpreter builds `Type::Real` nodes directly. It
+enters the pipeline at stage 2 with the named functions (sigmoid, rsqrt, rcp)
+that lowering then spells out exactly as it does for PTX and AMD.
+
+
+======================================================================================
+6. WHY THIS IS ISA INDEPENDENT
+======================================================================================
+
+Short version: the tricks are facts about IEEE 754, not about an instruction set.
+An ISA only decides how a trick is spelled.
+
+6.1  The identities belong to the number format.
+  "The sign is the top bit", "bf16 is the top half of an f32", "the exponent sits
+  in bits 23 to 30", "positive floats order like their bit patterns" are true of
+  the encoding. NVIDIA and AMD GPUs both use that encoding, so the same identity
+  holds on both. None of the catalogue entries depends on what the hardware does
+  beyond computing the documented result of an integer instruction.
+
+6.2  The compilers are the same compiler.
+  nvcc, clang for AMDGPU, Triton and OCML are all built on LLVM, whose optimiser
+  and instruction selection turn a negation into an xor of the sign bit, an
+  absolute value into an and, and copysign into a bit-field insert. The idioms
+  therefore arrive in both assemblies. The code shows it, entry by entry:
+
+    trick                      PTX                          AMD
+    -------------------------  ---------------------------  --------------------------
+    sign flip                  D28 (fp8 quad xor)           E5  v_xor_b32
+    sign clear                 D29 and.b32 0x7fffffff       E5  v_and_b32
+    copysign                   D32 (x & sign) | y           E6  v_bfi_b32
+    bf16 -> f32                D12 shl 16, D15              E22 v_lshlrev 16, E24
+    keep one half              D13 and 0xffff0000           E25 v_and_b32
+    pack two halves            D14 shl 16; or               E28 v_or_b32
+    permute halves             D21 prmt 0x5410              E30 v_perm_b32
+    select per half            D23 selp                     E34 v_cndmask
+    bit equality = value eq.   D30 setp.eq.b32              E7  v_cmp_eq_u32
+    exponent of a float        D33 bit subtract and mask    E14 v_frexp_exp
+    scale by 2^n               D35 shift into exponent      E17 v_ldexp
+    accurate expf              C7  (libdevice's form)       E19 (LLVM's form)
+
+  Each row has two recognisers and ONE result. The recognisers differ because the
+  spellings differ: PTX clamps a shift count at the width where AMD masks it to
+  five bits, PTX packs with `mov {lo, hi}` where AMD uses SDWA, PTX names lanes by
+  register class where AMD names them by opcode.
+
+6.3  The hand-off between frontend and lowering is a type, not an opcode.
+  The frontends agree on one vocabulary: `symbolic_full` nodes with a Type. Stage 2
+  matches on (node kind, Type, constant). `float_under_mask` has never heard of
+  `v_xor_b32` or `xor.b32`. That is why PTX's fp8 quad xor (Float(8), mask 0x80) and
+  AMD's f32 xor (Float(32), mask 0x80000000) run through the same eight lines, and
+  why a future ISA gets negation, abs, fma, tanh, sigmoid, exp2 and the rest for
+  free as soon as its frontend types its nodes.
+
+6.4  Everything after stage 1 never sees an ISA.
+  `volta_expr` depends on no other Volta crate. `.vexpr` text, `.vcdump`, the
+  `.spec` unfolder, the canonicaliser, the numeric oracle and the Lean exporter
+  all consume `SymbolicOutputs`. So a PTX kernel, an AMD kernel, an NKI kernel
+  and a spec are compared in one language: CK's AMD attention and the NKI
+  attention samples are each checked against a `.spec` by the same procedure. It
+  is also the reason lifting has to finish before equivalence: an opaque xor on
+  one side has nothing to match on the other.
+
+6.5  The model, not the machine, makes the readings exact.
+  Rules 1 to 3 of section 2 are Volta's, and they hold for every frontend. "Bit
+  equality is value equality" needs no NaN and one zero. "bf16 to f32 is a lane
+  move" needs no rounding. Because the model is shared, a reading proved sound once
+  is sound for every ISA that reaches it.
+
+6.6  Where the code does not yet match the argument.
+  Some readings of real-expression shapes sit in the AMD frontend and not in the
+  shared rewrites. Accurate expf is a shared rewrite in libdevice's form (C7) but
+  frontend code in LLVM's form (E19). The denormal guard is a shared rewrite for
+  exp (C6) but frontend code for exp2 (E20). The select-to-max/min and scaled-root
+  readings (E11, E13) exist only in the AMD frontend. The mathematics is ISA
+  independent; the placement is not. They match shapes of real expressions, not
+  opcodes, so they could move to stage 3.
+
+
+======================================================================================
+7. THINGS TO DOUBLE CHECK
+======================================================================================
+
+7.1  prmt sign fill on fp8 lanes.
+  frontend/volta_ptx_analysis/src/eval/interp.rs:1044-1048: when a prmt selector
+  nibble has bit 3 set and the source is a real-valued fp8 lane, the lane is
+  NEGATED. The PTX ISA, and Volta's own decoder (volta_expr/src/symbolic_full/
+  prmt.rs, `ByteTake::Sign`), say bit 3 replicates the byte's sign bit over all
+  eight bits, giving 0x00 or 0xff. That is not a negation. The two prmt fixtures
+  in tests/ptx use selectors 0x5410 and 0x3340, neither of which sets bit 3, so
+  this path is not covered there. I did not run a kernel through it.
+
+7.2  PTX scalar sign xor is intentionally opaque (D43). If a PTX producer other
+  than nvcc negates with `xor.b32`, the kernel will not be proved equal to a spec
+  that negates; the warning in the log is the only sign.
+
+7.3  D33 and D34 assume v is a positive normal f32. `offset_float` checks the
+  constant c (positive, normal) and that v is a float value, not v's range.
+  libdevice handles zero, negative and denormal inputs on other branches before
+  this code runs.
