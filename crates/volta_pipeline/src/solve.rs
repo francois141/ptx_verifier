@@ -10,6 +10,7 @@ use rug::Rational;
 use volta_common::logging::info;
 use volta_equivalence::check::{EquivCheckOptions, EquivCheckReport};
 use volta_expr::SymbolicOutputs;
+use volta_expr::lower::Lowering;
 use volta_lean::{Claim, ClaudeCode, Domain, LeanProof, ToolServer, to_lean};
 use volta_spec::{InstantiateErrorKind, OutputSpec, ParsedSpec, SpecEnv, SpecError};
 
@@ -230,7 +231,7 @@ pub fn state_against_spec(
     if let Some(mismatch) = spec.index_set_mismatch(kernel)? {
         return Ok(LeanSolution::Stopped(mismatch));
     }
-    let baseline = volta_spec::unfold(&spec.outputs, &spec.env, 0)?.lower()?;
+    let baseline = volta_spec::unfold(&spec.outputs, &spec.env, 0)?.lower_as(Lowering::Exact)?;
     Ok(
         match to_lean(kernel, &baseline, &spec.arrays, claim, domain, namespace) {
             Ok(module) => LeanSolution::Stated(LeanChallenge {
@@ -350,7 +351,8 @@ pub(crate) fn solve(
     }
 }
 
-fn prove(
+/// `prover`'s attempt at `challenge`, a module stating `claim` of each output.
+pub fn prove(
     challenge: LeanChallenge,
     claim: &Claim,
     prover: &LeanProver,

@@ -20,6 +20,14 @@ impl FullOutputs {
     pub fn lower(&self) -> Result<SymbolicOutputs, lower::LowerError> {
         lower::lower(self)
     }
+
+    /// These outputs in the simplified language under `lowering` (see [`lower::lower_as`]).
+    pub fn lower_as(
+        &self,
+        lowering: lower::Lowering,
+    ) -> Result<SymbolicOutputs, lower::LowerError> {
+        lower::lower_as(self, lowering)
+    }
 }
 
 /// The expression arena plus, per output array, the written elements as

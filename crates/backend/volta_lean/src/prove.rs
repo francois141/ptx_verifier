@@ -21,7 +21,12 @@ pub struct LeanProof {
     pub proof: PathBuf,
     pub transcript: PathBuf,
     pub agent: AgentRun,
+    /// The agent's session.
     pub duration: Duration,
+    /// Writing and compiling `challenge.lean` before the agent starts.
+    pub preparation: Duration,
+    /// The final check, which reruns what the agent's last `check_proof` did.
+    pub final_check: Duration,
 }
 
 /// Writes `challenge` as `directory/challenge.lean`, then has `agent` write `proof.lean`, the
@@ -36,6 +41,7 @@ pub fn prove(
     server: &ToolServer,
     observer: Observer<'_>,
 ) -> Result<LeanProof, Error> {
+    let preparing = Instant::now();
     fs::create_dir_all(directory).map_err(Error::io(directory))?;
     let directory = fs::canonicalize(directory).map_err(Error::io(directory))?;
     let challenge_path = directory.join(CHALLENGE);
@@ -70,6 +76,7 @@ pub fn prove(
             max_turns: agent.max_turns,
         },
     );
+    let preparation = preparing.elapsed();
     let started = Instant::now();
     let run = agent.run(
         &workspace,
@@ -82,7 +89,9 @@ pub fn prove(
     let duration = started.elapsed();
 
     report(observer, Progress::AgentStopped { turns: run.turns });
+    let checking = Instant::now();
     let mut check = workspace.check()?;
+    let final_check = checking.elapsed();
     drop(workspace);
     let written = fs::read_to_string(&challenge_path).map_err(Error::io(&challenge_path))?;
     if written != challenge {
@@ -98,6 +107,8 @@ pub fn prove(
         transcript,
         agent: run,
         duration,
+        preparation,
+        final_check,
     })
 }
 

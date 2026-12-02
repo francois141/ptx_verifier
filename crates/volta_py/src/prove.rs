@@ -12,7 +12,7 @@ use volta_lean::{ClaudeCode, LeanCheck, ToolServer, Usage};
 use volta_pipeline::{LeanProver, LeanSolution};
 
 use crate::config::ConfigPy;
-use crate::error::other_error_to_py;
+use crate::error::{VoltaError, other_error_to_py};
 use crate::extract::LeanRun;
 use crate::logging::StderrEcho;
 use crate::solve::race_verified;
@@ -67,6 +67,18 @@ pub struct LeanProofPy {
     pub turns: u64,
     #[pyo3(get)]
     pub duration_seconds: f64,
+    /// Running the kernel, stating the claim and compiling `challenge.lean`, before the agent.
+    #[pyo3(get)]
+    pub preparation_seconds: f64,
+    /// Each of the agent's `check_proof` calls, start to result.
+    #[pyo3(get)]
+    pub check_seconds: Vec<f64>,
+    /// The time some `check_proof` call was running (overlapping calls count once).
+    #[pyo3(get)]
+    pub checking_seconds: f64,
+    /// The final check after the session, which reruns the agent's last `check_proof`.
+    #[pyo3(get)]
+    pub final_check_seconds: f64,
     #[pyo3(get)]
     pub cost_usd: Option<f64>,
     /// Tokens: `input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
@@ -214,12 +226,27 @@ pub fn prove_lean(
             args: vec!["-c".to_string(), SERVE_TOOLS.to_string()],
         },
     };
-    let LeanSolution::Attempted { proof, .. } =
-        lean.solve(py, tolerance, input_bound, Some(prover))?
-    else {
-        unreachable!("the Lean solver proves what it states when given a prover")
+    let LeanSolution::Stated(challenge) = lean.solve(py, tolerance, input_bound, None)? else {
+        unreachable!("the Lean solver proves nothing without a prover")
     };
-    for line in summary(&proof, started.elapsed()) {
+    // The run, a GEMM's millions of nodes, is not needed while the agent works.
+    let (isa, verdict, evidence) = (
+        lean.isa,
+        lean.verdict.take(),
+        std::mem::take(&mut lean.evidence),
+    );
+    drop(lean);
+    let claim = volta_pipeline::claim(tolerance).map_err(VoltaError::new_err)?;
+    let LeanSolution::Attempted { proof, .. } = py
+        .detach(|| volta_pipeline::prove_challenge(challenge, &claim, &prover))
+        .map_err(|e| other_error_to_py(format!("Lean proof failed: {e}")))?
+    else {
+        unreachable!("a prover attempts what it is given")
+    };
+    let elapsed = started.elapsed();
+    let preparation = elapsed.saturating_sub(proof.duration + proof.final_check);
+    let checking = proof.agent.checking();
+    for line in summary(&proof, elapsed) {
         info!("{line}");
     }
     Ok(LeanProofPy {
@@ -232,13 +259,22 @@ pub fn prove_lean(
         summary: proof.agent.summary,
         turns: proof.agent.turns,
         duration_seconds: proof.duration.as_secs_f64(),
+        preparation_seconds: preparation.as_secs_f64(),
+        check_seconds: proof
+            .agent
+            .checks
+            .iter()
+            .map(|span| (span.end - span.start).as_secs_f64())
+            .collect(),
+        checking_seconds: checking.as_secs_f64(),
+        final_check_seconds: proof.final_check.as_secs_f64(),
         cost_usd: proof.agent.cost_usd,
         usage: usage_dict(proof.agent.usage),
         transcript: proof.transcript,
-        isa: lean.isa.name().to_string(),
+        isa: isa.name().to_string(),
         race_verified,
-        equivalence: lean.verdict,
-        equivalence_evidence: lean.evidence,
+        equivalence: verdict,
+        equivalence_evidence: evidence,
     })
 }
 

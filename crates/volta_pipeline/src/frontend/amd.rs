@@ -78,22 +78,20 @@ impl Frontend for AmdFrontend {
                 }
                 Terminal::Completed => "the run completed without outputs".into(),
             });
-        let (outputs, lift) =
-            timed(|| written.and_then(|outputs| outputs.lower().map_err(|why| why.to_string())));
 
-        Ok(KernelRun {
-            outputs,
-            graph: GraphEvidence::Checked {
+        Ok(KernelRun::new(
+            written,
+            GraphEvidence::Checked {
                 graph: Box::new(result.graph),
                 report: Box::new(report),
             },
-            times: FrontendTimes {
+            FrontendTimes {
                 parse,
                 execute,
                 graph,
-                lift,
+                lift: Default::default(),
             },
-        })
+        ))
     }
 }
 

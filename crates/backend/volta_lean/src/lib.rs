@@ -16,7 +16,7 @@ mod toolchain;
 mod tools;
 mod workspace;
 
-pub use claude_code::{AgentRun, ClaudeCode, ToolServer, Usage, find_claude};
+pub use claude_code::{AgentRun, ClaudeCode, ToolServer, ToolSpan, Usage, find_claude};
 pub use error::Error;
 pub use extract::{Claim, Domain, LeanError, LeanModule, Side, to_lean};
 pub use mcp::{SERVER_NAME, serve, serve_stdio};

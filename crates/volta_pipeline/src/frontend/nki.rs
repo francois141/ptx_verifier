@@ -58,24 +58,19 @@ impl Frontend for NkiFrontend {
         });
         let (outputs, graph) = executed?;
         let (report, graph_time) = timed(|| check_graph(&graph));
-        let (outputs, lift) = timed(|| {
-            outputs
-                .map_err(|e| e.to_string())
-                .and_then(|outputs| outputs.lower().map_err(|e| e.to_string()))
-        });
-        Ok(KernelRun {
-            outputs,
-            graph: GraphEvidence::Checked {
+        Ok(KernelRun::new(
+            outputs.map_err(|e| e.to_string()),
+            GraphEvidence::Checked {
                 graph: Box::new(graph),
                 report: Box::new(report),
             },
-            times: FrontendTimes {
+            FrontendTimes {
                 parse,
                 execute,
                 graph: graph_time,
-                lift,
+                lift: Default::default(),
             },
-        })
+        ))
     }
 }
 
