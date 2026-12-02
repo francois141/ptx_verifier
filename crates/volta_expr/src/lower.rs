@@ -39,10 +39,28 @@ impl fmt::Display for LowerError {
 
 impl std::error::Error for LowerError {}
 
+/// How lowering reads the base-2 operations kernels use for `exp` and `log`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Lowering {
+    /// `2^(v * log2(e))` and `log2(v) * ln 2`, with float32 constants, as the exact `exp(v)` and
+    /// `log(v)` they approximate, and `ln 2` as the reciprocal of float32's `log2(e)`: what the
+    /// decision procedure needs to see a compiler's `exp` as a spec's.
+    #[default]
+    Folded,
+    /// `2^a` as `exp(a * log 2)` and `log2(a)` as `log(a) / log 2` with the real `log 2`, and no
+    /// constant read as another: the kernel's arithmetic over the reals, for a Lean claim.
+    Exact,
+}
+
 /// `outputs` in the simplified language: the nodes reachable from an output, lowered
 /// children first, each node the full arena already evaluated taking its value's lowering.
 /// Each machine symbol becomes a fresh simplified one and each input array keeps one string.
 pub fn lower(outputs: &FullOutputs) -> Result<SymbolicOutputs, LowerError> {
+    lower_as(outputs, Lowering::Folded)
+}
+
+/// [`lower`] under `lowering`.
+pub fn lower_as(outputs: &FullOutputs, lowering: Lowering) -> Result<SymbolicOutputs, LowerError> {
     let source = &outputs.arena;
     let reachable = reachable(outputs);
     let mut target = simplified::ExprArena::new();
@@ -67,7 +85,7 @@ pub fn lower(outputs: &FullOutputs) -> Result<SymbolicOutputs, LowerError> {
                 let ty = source.ty(id).expect("an operation has a type");
                 let lowered = bitfield_pattern::standard_form(source, id, &mut target, child)
                     .unwrap_or_else(|| {
-                        lower_operation(&mut target, node, ty, child, &source.strings)
+                        lower_operation(&mut target, node, ty, child, &source.strings, lowering)
                             .expect("a node is an atom or an operation")
                     });
                 if let Some(operation) = bitwise_operation(target.node(lowered))
@@ -227,6 +245,7 @@ pub(crate) fn lower_operation(
     ty: full::Type,
     child: impl Fn(full::ExprId) -> simplified::ExprId,
     strings: &IdVec<full::StringId, String>,
+    lowering: Lowering,
 ) -> Option<simplified::ExprId> {
     use full::ExprNode::*;
     Some(match *node {
@@ -241,14 +260,31 @@ pub(crate) fn lower_operation(
 
         Add(a, b) => target.add(child(a), child(b)),
         Sub(a, b) => target.sub(child(a), child(b)),
-        Mul(a, b) => lower_mul(target, child(a), child(b)),
+        Mul(a, b) => match lowering {
+            Lowering::Folded => lower_mul(target, child(a), child(b)),
+            Lowering::Exact => target.mul(child(a), child(b)),
+        },
         Div(a, b) => target.div(child(a), child(b)),
         Rem(a, b) => target.rem(child(a), child(b)),
         Neg(a) => target.neg(child(a)),
         Exp(a) => target.exp(child(a)),
-        Exp2(a) => lower_exp2(target, child(a)),
+        Exp2(a) => match lowering {
+            Lowering::Folded => lower_exp2(target, child(a)),
+            Lowering::Exact => {
+                let ln2 = ln2_exact(target);
+                let scaled = target.mul(child(a), ln2);
+                target.exp(scaled)
+            }
+        },
         Log(a) => target.log(child(a)),
-        Log2(a) => lower_log2(target, child(a)),
+        Log2(a) => match lowering {
+            Lowering::Folded => lower_log2(target, child(a)),
+            Lowering::Exact => {
+                let log = target.log(child(a));
+                let ln2 = ln2_exact(target);
+                target.div(log, ln2)
+            }
+        },
         Sqrt(a) => target.sqrt(child(a)),
         Rcp(a) => lower_rcp(target, child(a)),
         Erf(a) => target.erf(child(a)),
@@ -478,6 +514,12 @@ fn ln2_f32(target: &mut simplified::ExprArena) -> simplified::ExprId {
     let log2e = simplified::Real::from_f64(f64::from(std::f64::consts::LOG2_E as f32))
         .expect("log2(e) is not NaN");
     target.real(log2e.try_recip().expect("log2(e) is nonzero"))
+}
+
+/// The real `ln 2`, as `log(2)`.
+fn ln2_exact(target: &mut simplified::ExprArena) -> simplified::ExprId {
+    let two = target.int(2);
+    target.log(two)
 }
 
 /// Pulls a `log2(e)`-ish constant (within float32 rounding) out of a `Mul`/`Add` chain,

@@ -6,14 +6,15 @@ use std::fmt;
 use std::path::Path;
 
 use volta_common::span::Span;
-use volta_expr::SymbolicOutputs;
+use volta_expr::lower::Lowering;
+use volta_expr::{FullOutputs, SymbolicOutputs};
 use volta_graph::EventGraph;
 use volta_graph_check::{Deadlock, GraphConclusion, GraphReport, PropertySummary};
 use volta_ptx_analysis::AnalysisConfig;
 
 use crate::aggregate::{Decision, GraphBranch, KernelEvidence, decide};
 use crate::solve::{Solution, Solver, Spec, solve};
-use crate::stages::FrontendTimes;
+use crate::stages::{FrontendTimes, timed};
 
 // =========================================================================
 // NVIDIA PTX
@@ -119,6 +120,8 @@ pub trait Frontend {
 pub struct KernelRun {
     /// The written output elements, or why the run has none.
     pub outputs: Result<SymbolicOutputs, String>,
+    /// The outputs as the interpreter built them, which the Lean solver lowers exactly.
+    full: Option<FullOutputs>,
     pub graph: GraphEvidence,
     pub times: FrontendTimes,
 }
@@ -134,6 +137,27 @@ pub enum GraphEvidence {
 }
 
 impl KernelRun {
+    /// A run of `outputs`, lowered for the canonical solver, with its graph evidence. The
+    /// lowering is the run's `lift` stage, timed here in place of `times.lift`.
+    pub fn new(
+        outputs: Result<FullOutputs, String>,
+        graph: GraphEvidence,
+        times: FrontendTimes,
+    ) -> KernelRun {
+        let (lowered, lift) = timed(|| {
+            outputs
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|full| full.lower().map_err(|why| why.to_string()))
+        });
+        KernelRun {
+            outputs: lowered,
+            full: outputs.ok(),
+            graph,
+            times: FrontendTimes { lift, ..times },
+        }
+    }
+
     /// The run's outputs against `spec` by `solver`. The outputs are left as the run wrote them.
     /// The Lean solver states nothing of a run whose recorded graph is not `Verified`, so no
     /// prover works on a rejected kernel; runs of an ISA recording no graph claim no race freedom.
@@ -149,6 +173,13 @@ impl KernelRun {
                     return Err(SolveError::Incomplete(reasons));
                 }
             }
+        }
+        // A Lean claim is about the kernel's own arithmetic: no constant is read as another.
+        if let (Solver::Lean { .. }, Ok(_), Some(full)) = (solver, &self.outputs, &self.full) {
+            let mut exact = full
+                .lower_as(Lowering::Exact)
+                .map_err(|why| SolveError::Frontend(FrontendError::Analysis(why.to_string())))?;
+            return solve(Ok(&mut exact), spec, solver);
         }
         solve(
             self.outputs.as_mut().map_err(|why| why.as_str()),

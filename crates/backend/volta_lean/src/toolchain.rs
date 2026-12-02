@@ -77,7 +77,7 @@ impl Toolchain {
                 .map(|value| env::split_paths(value).filter(|p| !p.as_os_str().is_empty()))
                 .ok_or(Error::LakeVariable(name))
         };
-        
+
         let sysroot = PathBuf::from(
             variables
                 .get("LEAN_SYSROOT")

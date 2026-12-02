@@ -67,7 +67,7 @@ pub(crate) fn run(command: &mut Command) -> Result<Finished, Error> {
 
 fn wait(child: &mut Child, program: &Path) -> Result<ExitStatus, Error> {
     let deadline = Instant::now() + TIMEOUT;
-    
+
     loop {
         let exited = child.try_wait().map_err(Error::process(program))?;
         if let Some(status) = exited {

@@ -20,6 +20,13 @@ pub(super) struct Split {
     pub(super) below: ExprId,
 }
 
+/// A select condition a matcher takes to hold, or not.
+#[derive(Clone, Copy)]
+pub(super) struct Assume {
+    pub(super) condition: ExprId,
+    pub(super) holds: bool,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Matcher<'a> {
     arena: &'a ExprArena,
@@ -221,6 +228,83 @@ impl<'a> Matcher<'a> {
             ExprNode::Sub(y, k) if self.same(y, x) => Some(-self.constant(k)?),
             _ => None,
         }
+    }
+
+    /// `id` with every select on `assume`'s condition at its head resolved to the side taken.
+    pub(super) fn resolve(self, mut id: ExprId, assume: Option<Assume>) -> ExprId {
+        let Some(assume) = assume else {
+            return id;
+        };
+        while let ExprNode::Select(condition, then, otherwise) = *self.node(id) {
+            if !self.same(condition, assume.condition) {
+                break;
+            }
+            id = if assume.holds { then } else { otherwise };
+        }
+        id
+    }
+
+    /// The coefficients, highest degree first, of `id` as a polynomial in `t` written by
+    /// Horner's rule, `(c_n * t + c_(n-1)) * t + ... + c_0` (a missing `+ c_0` is a zero), with
+    /// every select on `assume`'s condition resolved.
+    pub(super) fn horner(
+        self,
+        id: ExprId,
+        t: ExprId,
+        assume: Option<Assume>,
+    ) -> Option<Vec<Rational>> {
+        let id = self.resolve(id, assume);
+        if let Some(c) = self.constant(id) {
+            return Some(vec![c]);
+        }
+        let (product, c0) = match *self.node(id) {
+            ExprNode::Add(a, b) => either(a, b, |product, c| {
+                Some((product, self.constant(self.resolve(c, assume))?))
+            })?,
+            ExprNode::Mul(..) => (id, Rational::new()),
+            _ => return None,
+        };
+        let ExprNode::Mul(p, q) = *self.node(self.resolve(product, assume)) else {
+            return None;
+        };
+        let t = self.resolve(t, assume);
+        let mut coefficients = either(p, q, |higher, factor| {
+            self.same(self.resolve(factor, assume), t)
+                .then(|| self.horner(higher, t, assume))
+                .flatten()
+        })?;
+        coefficients.push(c0);
+        Some(coefficients)
+    }
+
+    /// `x` of `-x` or `0 - x`.
+    pub(super) fn negated(self, id: ExprId) -> Option<ExprId> {
+        match *self.node(id) {
+            ExprNode::Neg(x) => Some(x),
+            ExprNode::Sub(zero, x) if self.is(zero, 0) => Some(x),
+            _ => None,
+        }
+    }
+
+    /// `x` of `|x|`.
+    pub(super) fn abs(self, id: ExprId) -> Option<ExprId> {
+        match *self.node(id) {
+            ExprNode::Abs(x) => Some(x),
+            _ => None,
+        }
+    }
+
+    /// `y` of the sign transfer `x < 0 ? -|y| : y` that copies `x`'s sign onto a non-negative
+    /// `y`.
+    pub(super) fn signed_by(self, id: ExprId, x: ExprId) -> Option<ExprId> {
+        let ExprNode::Select(condition, negative, y) = *self.node(id) else {
+            return None;
+        };
+        let ExprNode::Lt(a, zero) = *self.node(condition) else {
+            return None;
+        };
+        let magnitude = self.abs(self.negated(negative)?)?;
+        (self.same(a, x) && self.is(zero, 0) && self.same(magnitude, y)).then_some(y)
     }
 
     pub(super) fn is<T>(self, id: ExprId, value: T) -> bool
