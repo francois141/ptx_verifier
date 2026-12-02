@@ -11,7 +11,7 @@ use volta_equivalence::EquivCheckOptions;
 use volta_expr::SymbolicOutputs;
 use volta_expr::rewrite::Rewrites;
 use volta_graph_check::GraphConclusion;
-use volta_pipeline::{GraphEvidence, Isa, KernelRun, Solver, Spec};
+use volta_pipeline::{GraphEvidence, Isa, KernelRun, Solver, Solvers, Spec};
 use volta_ptx_analysis::AnalysisConfig;
 
 use crate::config::ConfigPy;
@@ -104,7 +104,7 @@ pub fn solve(
         ..EquivCheckOptions::default()
     });
     let spec = spec.map(|text| parse_spec(text, dims)).transpose()?;
-    let (isa, mut run) = load_kernel(&path, config, kernel)?;
+    let (isa, mut run) = load_kernel(&path, config, kernel, Solvers::Canonical)?;
 
     if let (Err(why), None) = (&run.outputs, &spec) {
         return Err(VoltaError::new_err(why.clone()));
@@ -138,6 +138,7 @@ pub(crate) fn load_kernel(
     path: &Path,
     config: Option<&ConfigPy>,
     kernel: Option<&str>,
+    solvers: Solvers,
 ) -> PyResult<(Isa, KernelRun)> {
     let isa = Isa::of_path(path).ok_or_else(|| {
         VoltaError::new_err(format!(
@@ -150,7 +151,7 @@ pub(crate) fn load_kernel(
     let launch = config.map_or_else(|| AnalysisConfig::new((1, 1, 1)), |c| c.0.clone());
     let run = isa
         .frontend()
-        .analyze(&source, kernel, launch)
+        .analyze(&source, kernel, launch, solvers)
         .map_err(|e| frontend_error_to_py(&source, &e))?;
     Ok((isa, run))
 }

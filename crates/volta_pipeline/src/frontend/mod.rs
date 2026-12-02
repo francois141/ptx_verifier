@@ -97,6 +97,7 @@ pub trait Frontend {
         source: &str,
         kernel: Option<&str>,
         launch: AnalysisConfig,
+        solvers: Solvers,
     ) -> Result<KernelRun, FrontendError>;
 
     /// `analyze`, then the run's outputs against `spec` by `solver`.
@@ -109,10 +110,29 @@ pub trait Frontend {
         solver: &Solver,
     ) -> Result<(KernelRun, Solution), SolveError> {
         let mut run = self
-            .analyze(source, kernel, launch)
+            .analyze(source, kernel, launch, Solvers::of(solver))
             .map_err(SolveError::Frontend)?;
         let solution = run.solve(spec, solver)?;
         Ok((run, solution))
+    }
+}
+
+/// The solvers a run's outputs are kept for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Solvers {
+    /// The interpreter's outputs are dropped once lowered, so a solve never holds both forms.
+    Canonical,
+    /// The interpreter's outputs are kept too, for the Lean solver's exact lowering.
+    CanonicalAndLean,
+}
+
+impl Solvers {
+    /// What a run solved by `solver` alone keeps.
+    pub fn of(solver: &Solver) -> Solvers {
+        match solver {
+            Solver::Canonical(_) => Solvers::Canonical,
+            Solver::Lean { .. } => Solvers::CanonicalAndLean,
+        }
     }
 }
 
@@ -120,7 +140,8 @@ pub trait Frontend {
 pub struct KernelRun {
     /// The written output elements, or why the run has none.
     pub outputs: Result<SymbolicOutputs, String>,
-    /// The outputs as the interpreter built them, which the Lean solver lowers exactly.
+    /// The outputs as the interpreter built them, which the Lean solver lowers exactly; kept
+    /// only under `Solvers::CanonicalAndLean`.
     full: Option<FullOutputs>,
     pub graph: GraphEvidence,
     pub times: FrontendTimes,
@@ -143,6 +164,7 @@ impl KernelRun {
         outputs: Result<FullOutputs, String>,
         graph: GraphEvidence,
         times: FrontendTimes,
+        solvers: Solvers,
     ) -> KernelRun {
         let (lowered, lift) = timed(|| {
             outputs
@@ -152,7 +174,9 @@ impl KernelRun {
         });
         KernelRun {
             outputs: lowered,
-            full: outputs.ok(),
+            full: outputs
+                .ok()
+                .filter(|_| solvers == Solvers::CanonicalAndLean),
             graph,
             times: FrontendTimes { lift, ..times },
         }
@@ -175,7 +199,8 @@ impl KernelRun {
             }
         }
         // A Lean claim is about the kernel's own arithmetic: no constant is read as another.
-        if let (Solver::Lean { .. }, Ok(_), Some(full)) = (solver, &self.outputs, &self.full) {
+        if let (Solver::Lean { .. }, Ok(_)) = (solver, &self.outputs) {
+            let full = self.full.as_ref().ok_or(SolveError::ExactOutputsDropped)?;
             let mut exact = full
                 .lower_as(Lowering::Exact)
                 .map_err(|why| SolveError::Frontend(FrontendError::Analysis(why.to_string())))?;
@@ -263,6 +288,8 @@ pub enum SolveError {
     Incomplete(Vec<String>),
     /// The prover could not run (no Lean toolchain, no agent, an I/O failure).
     Prover(volta_lean::Error),
+    /// The run was analyzed for `Solvers::Canonical`, which drops what the Lean solver lowers.
+    ExactOutputsDropped,
 }
 
 impl fmt::Display for SolveError {
@@ -290,6 +317,10 @@ impl fmt::Display for SolveError {
                 write!(f, "graph verification is UNKNOWN: {}", reasons.join("; "))
             }
             Self::Prover(e) => write!(f, "Lean prover: {e}"),
+            Self::ExactOutputsDropped => write!(
+                f,
+                "the run kept no exact outputs for the Lean solver: analyze it for Solvers::CanonicalAndLean"
+            ),
         }
     }
 }
