@@ -11,7 +11,7 @@ use volta_common::logging::info;
 use volta_graph_check::check_graph;
 use volta_ptx_analysis::{AnalysisConfig, ParamValue};
 
-use super::{Frontend, FrontendError, GraphEvidence, KernelRun, only_kernel};
+use super::{Frontend, FrontendError, GraphEvidence, KernelRun, Solvers, only_kernel};
 use crate::stages::{FrontendTimes, timed};
 
 /// Where the kernel argument buffer sits: below the first array a launch file lays out.
@@ -26,6 +26,7 @@ impl Frontend for AmdFrontend {
         source: &str,
         kernel: Option<&str>,
         launch: AnalysisConfig,
+        solvers: Solvers,
     ) -> Result<KernelRun, FrontendError> {
         let name = match kernel {
             Some(name) => name.to_string(),
@@ -91,6 +92,7 @@ impl Frontend for AmdFrontend {
                 graph,
                 lift: Default::default(),
             },
+            solvers,
         ))
     }
 }

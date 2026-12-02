@@ -5,7 +5,7 @@ use volta_ptx_analysis::AnalysisConfig;
 use volta_ptx_analysis::frontend::ascii::AsAscii;
 use volta_ptx_analysis::frontend::parse::Parser;
 
-use super::{Frontend, FrontendError, GraphEvidence, KernelRun};
+use super::{Frontend, FrontendError, GraphEvidence, KernelRun, Solvers};
 use crate::kernel::verify_kernel;
 use crate::stages::{FrontendTimes, timed};
 
@@ -18,6 +18,7 @@ impl Frontend for PtxFrontend {
         source: &str,
         kernel: Option<&str>,
         launch: AnalysisConfig,
+        solvers: Solvers,
     ) -> Result<KernelRun, FrontendError> {
         let ascii = source
             .as_bytes()
@@ -51,6 +52,7 @@ impl Frontend for PtxFrontend {
                 graph: verified.graph_time,
                 lift: Default::default(),
             },
+            solvers,
         ))
     }
 }
