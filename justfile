@@ -72,7 +72,7 @@ viz out="target/volta-viz/volta-graphs.html": python-env
     -VOLTA_VIZ_DIR="{{justfile_directory()}}/target/volta-viz/runs" cargo test --release --no-fail-fast -p volta_pipeline -- --test-threads 16
     cargo run --release -q -p volta_cli -- --no-log-file viz target/volta-viz/runs -o "{{out}}"
 
-# Count the lines of code (Rust, Python, the viewer), per crate and per language
+# Count the lines of code of the crates (Rust and Python, without the viewer), per crate and per language
 loc *args:
     python3 scripts/loc.py {{args}}
 
