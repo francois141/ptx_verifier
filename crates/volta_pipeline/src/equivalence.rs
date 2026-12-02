@@ -1,6 +1,6 @@
 //! The equivalence branch: symbolic outputs in, a verdict out. It never sees a graph.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use volta_common::logging::info;
 use volta_equivalence::check::{
@@ -44,6 +44,17 @@ pub fn check_equivalence(
     arrays: &[String],
     options: &EquivCheckOptions,
 ) -> (EquivalenceVerdict, Option<EquivCheckReport>) {
+    let (verdict, report, _) = check_equivalence_timed(reference, optimized, arrays, options);
+    (verdict, report)
+}
+
+/// [`check_equivalence`], with the time its activation rewriting took.
+pub(crate) fn check_equivalence_timed(
+    reference: &SymbolicOutputs,
+    optimized: &SymbolicOutputs,
+    arrays: &[String],
+    options: &EquivCheckOptions,
+) -> (EquivalenceVerdict, Option<EquivCheckReport>, Duration) {
     info!("[equivalence] checking arrays {}", arrays.join(", "));
     let start = Instant::now();
     let rewritten = |outputs| match options.rewrites {
@@ -51,6 +62,7 @@ pub fn check_equivalence(
         Rewrites::Disabled => None,
     };
     let (reference_rewritten, optimized_rewritten) = (rewritten(reference), rewritten(optimized));
+    let rewrite_time = start.elapsed();
     let reference = reference_rewritten.as_ref().unwrap_or(reference);
     let optimized = optimized_rewritten.as_ref().unwrap_or(optimized);
     let (verdict, report) = decide_outputs(reference, optimized, arrays, options);
@@ -59,7 +71,7 @@ pub fn check_equivalence(
         describe_verdict(&verdict),
         start.elapsed().as_secs_f64()
     );
-    (verdict, report)
+    (verdict, report, rewrite_time)
 }
 
 fn decide_outputs(
