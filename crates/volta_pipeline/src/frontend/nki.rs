@@ -10,6 +10,7 @@ use volta_trainium_analysis::frontend::parse::{asserted_shapes, parse_kernel};
 use volta_trainium_analysis::{Execution, OrderingPolicy, evaluate, lower_kernel, record_graph};
 
 use super::{Frontend, FrontendError, GraphEvidence, KernelRun, only_kernel};
+use crate::stages::{FrontendTimes, timed};
 
 pub struct NkiFrontend;
 
@@ -38,26 +39,41 @@ impl Frontend for NkiFrontend {
             message: Some(e.to_string()),
             span: None,
         };
-        let shapes = asserted_shapes(source, &name).map_err(parse_error)?;
-        let shapes: Vec<(&str, &[u64])> = shapes
-            .iter()
-            .map(|(param, extents)| (param.as_str(), extents.as_slice()))
-            .collect();
-        let parsed = parse_kernel(source, &name, &shapes).map_err(parse_error)?;
+        let (parsed, parse) = timed(|| {
+            let shapes = asserted_shapes(source, &name)?;
+            let shapes: Vec<(&str, &[u64])> = shapes
+                .iter()
+                .map(|(param, extents)| (param.as_str(), extents.as_slice()))
+                .collect();
+            parse_kernel(source, &name, &shapes)
+        });
+        let parsed = parsed.map_err(parse_error)?;
 
-        let lowered = lower_kernel(&parsed)
-            .map_err(|e| FrontendError::Analysis(format!("lowering failed: {e}")))?;
-
-        let outputs = evaluate(&lowered);
-        let graph = record_graph(&lowered, OrderingPolicy::BASELINE, &Execution::of(&outputs));
-        let report = check_graph(&graph);
-        Ok(KernelRun {
-            outputs: outputs
+        let (executed, execute) = timed(|| -> Result<_, FrontendError> {
+            let lowered = lower_kernel(&parsed)
+                .map_err(|e| FrontendError::Analysis(format!("lowering failed: {e}")))?;
+            let outputs = evaluate(&lowered);
+            let graph = record_graph(&lowered, OrderingPolicy::BASELINE, &Execution::of(&outputs));
+            Ok((outputs, graph))
+        });
+        let (outputs, graph) = executed?;
+        let (report, graph_time) = timed(|| check_graph(&graph));
+        let (outputs, lift) = timed(|| {
+            outputs
                 .map_err(|e| e.to_string())
-                .and_then(|outputs| outputs.lower().map_err(|e| e.to_string())),
+                .and_then(|outputs| outputs.lower().map_err(|e| e.to_string()))
+        });
+        Ok(KernelRun {
+            outputs,
             graph: GraphEvidence::Checked {
                 graph: Box::new(graph),
                 report: Box::new(report),
+            },
+            times: FrontendTimes {
+                parse,
+                execute,
+                graph: graph_time,
+                lift,
             },
         })
     }

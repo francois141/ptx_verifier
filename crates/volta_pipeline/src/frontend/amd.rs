@@ -12,6 +12,7 @@ use volta_graph_check::check_graph;
 use volta_ptx_analysis::{AnalysisConfig, ParamValue};
 
 use super::{Frontend, FrontendError, GraphEvidence, KernelRun, only_kernel};
+use crate::stages::{FrontendTimes, timed};
 
 /// Where the kernel argument buffer sits: below the first array a launch file lays out.
 const KERNARG_ADDRESS: u64 = 0x1000;
@@ -30,7 +31,8 @@ impl Frontend for AmdFrontend {
             Some(name) => name.to_string(),
             None => only_kernel(descriptors(source))?,
         };
-        let parsed = parse_kernel(source, &name).map_err(|message| FrontendError::Parse {
+        let (parsed, parse) = timed(|| parse_kernel(source, &name));
+        let parsed = parsed.map_err(|message| FrontendError::Parse {
             title: "AMD assembly parse error".into(),
             message: Some(message),
             span: None,
@@ -45,9 +47,10 @@ impl Frontend for AmdFrontend {
         let start = Instant::now();
         let result = analyze(&parsed, &workgroup, &kernarg, &arrays)
             .map_err(|e| FrontendError::Analysis(e.to_string()))?;
+        let execute = start.elapsed();
         info!(
             "[analysis] event graph extracted in {:.3}s: {} events, run {}",
-            start.elapsed().as_secs_f64(),
+            execute.as_secs_f64(),
             result.graph.events().len(),
             match &result.terminal {
                 Terminal::Completed => "completed",
@@ -58,11 +61,9 @@ impl Frontend for AmdFrontend {
         info!("[graph] running the graph checks");
         let start = Instant::now();
         let report = check_graph(&result.graph);
-        info!(
-            "[graph] checks done in {:.3}s",
-            start.elapsed().as_secs_f64()
-        );
-        let outputs = result
+        let graph = start.elapsed();
+        info!("[graph] checks done in {:.3}s", graph.as_secs_f64());
+        let written = result
             .symbolic_outputs
             .ok_or_else(|| match &result.terminal {
                 Terminal::Aborted { wave, pc, error } => {
@@ -76,14 +77,21 @@ impl Frontend for AmdFrontend {
                     )
                 }
                 Terminal::Completed => "the run completed without outputs".into(),
-            })
-            .and_then(|outputs| outputs.lower().map_err(|why| why.to_string()));
+            });
+        let (outputs, lift) =
+            timed(|| written.and_then(|outputs| outputs.lower().map_err(|why| why.to_string())));
 
         Ok(KernelRun {
             outputs,
             graph: GraphEvidence::Checked {
                 graph: Box::new(result.graph),
                 report: Box::new(report),
+            },
+            times: FrontendTimes {
+                parse,
+                execute,
+                graph,
+                lift,
             },
         })
     }

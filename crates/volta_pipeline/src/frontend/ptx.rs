@@ -7,6 +7,7 @@ use volta_ptx_analysis::frontend::parse::Parser;
 
 use super::{Frontend, FrontendError, GraphEvidence, KernelRun};
 use crate::kernel::verify_kernel;
+use crate::stages::{FrontendTimes, timed};
 
 pub struct PtxFrontend;
 
@@ -27,26 +28,34 @@ impl Frontend for PtxFrontend {
                 span: None,
             })?;
 
-        let module = Parser::new(ascii)
-            .parse_module()
-            .map_err(|e| FrontendError::Parse {
-                title: e.error.title().into(),
-                message: e.error.message(),
-                span: e.span,
-            })?;
+        let (module, parse) = timed(|| Parser::new(ascii).parse_module());
+        let module = module.map_err(|e| FrontendError::Parse {
+            title: e.error.title().into(),
+            message: e.error.message(),
+            span: e.span,
+        })?;
 
         let verified = verify_kernel(&module, kernel, launch)
             .map_err(|e| FrontendError::Analysis(e.to_string()))?;
         let parts = verified.analysis.into_parts();
-
-        Ok(KernelRun {
-            outputs: parts
+        let (outputs, lift) = timed(|| {
+            parts
                 .outputs
                 .map_err(|why| why.to_string())
-                .and_then(|outputs| outputs.lower().map_err(|why| why.to_string())),
+                .and_then(|outputs| outputs.lower().map_err(|why| why.to_string()))
+        });
+
+        Ok(KernelRun {
+            outputs,
             graph: GraphEvidence::Checked {
                 graph: Box::new(parts.graph),
                 report: Box::new(verified.graph),
+            },
+            times: FrontendTimes {
+                parse,
+                execute: verified.execute_time,
+                graph: verified.graph_time,
+                lift,
             },
         })
     }

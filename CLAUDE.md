@@ -1100,6 +1100,8 @@ none turns an unsupported case into `Pass`. Depends only on `volta_graph` (and
 
 The integration point: `verify_kernel(module, kernel, config)` (analysis stage
 + the graph branch's ten checks),
+`stages::{FrontendTimes, SpecCheckTimes}` (each run's stage timings, on `KernelRun::times`
+and `Solution::Canonical`, printed by `volta solve` as its `stages:` line),
 `check_equivalence` (the equivalence branch over symbolic outputs only; a
 claimed difference is a refutation only once the numeric oracle separates it,
 else `Unproven`), and `decide(equivalence, kernels) -> Decision { verdict,
@@ -1298,7 +1300,8 @@ from any producer - in memory, from a `.vcdump`, or from `.vexpr` text.
   Vec<ElementCheckTime>` (iteration 1's per-element check durations in
   `sampled_elements` order - the same measurements `check_iters[0]`
   sums, recorded outside the timed spans, so carrying them is free), `pair_time`
-  (the `paired_elements` call), and `verify_time` (the oracle's total
+  (the `paired_elements` call), `group_time` (grouping the checked elements equal
+  up to a renaming of their atoms), and `verify_time` (the oracle's total
   time, `Some` iff `verify_numeric`).
 - `EquivSession::check` decides an element that is an infinite constant on either side itself (canon's rationals carry no infinity): two equal infinities are equivalent, an infinity against anything else is not shown equal (a masked logit's `-inf`)
 - `check_output_equivalence(ref, opt, arrays)` - the Default-options wrapper
