@@ -26,9 +26,15 @@ just benchmark --no-lean                      # the canonical solver only
 ```
 
 Each configuration runs `--runs` times (default 5). `report.md` gives each phase's mean ± sample
-standard deviation and the largest peak resident set of `volta solve` over the runs. `plot.py`
-then draws `solving-speed.pdf` and `.png`: execution + canonical seconds per K (mean, ±1 SD error
-bars) above a row of peak memory per ISA. It runs under `uv run --no-project --with matplotlib`, and
+standard deviation, each stage's mean seconds (the `stages:` line of `volta solve`) and the
+largest peak resident set of `volta solve` over the runs. `plot.py` then draws `solving-speed.pdf`
+and `.png` in two panels over the same bars, one per ISA and K: execution + canonical seconds
+(mean, ±1 SD error bars, log scale, coloured by ISA), and below it each bar's split into symbolic
+execution, event-graph checks, lifting, contract unfolding and the canonical solver as shares of
+100%, above a row of peak memory per ISA. `plot.py --layout all` also draws `solving-speed-stacked`
+(the stages' seconds stacked on a linear axis) and `solving-speed-log` (the same stacks on a log
+axis, each stage's share of a bar's height its share of the time). `STAGES` in `plot.py` names the stages and groups
+`volta solve`'s into them. It runs under `uv run --no-project --with matplotlib`, and
 it can redraw from saved results alone. The report and the figure are git-ignored.
 
 Launch files and results go to `target/benchmark/`: `--resume` reuses the runs `results.json`
