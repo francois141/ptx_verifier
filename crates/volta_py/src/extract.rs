@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use volta_equivalence::EquivCheckOptions;
 use volta_pipeline::{
     DEFAULT_LEAN_NAMESPACE, Isa, KernelRun, LeanProver, LeanSolution, Solution, SolveError, Solver,
-    Spec, claim, domain,
+    Solvers, Spec, claim, domain,
 };
 
 use crate::config::ConfigPy;
@@ -95,7 +95,7 @@ impl LeanRun {
         equivalence: bool,
     ) -> PyResult<LeanRun> {
         let spec = parse_spec(spec, dims)?;
-        let (isa, mut run) = load_kernel(&path, config, kernel)?;
+        let (isa, mut run) = load_kernel(&path, config, kernel, Solvers::CanonicalAndLean)?;
         let (verdict, evidence) = if equivalence {
             let solver = Solver::Canonical(EquivCheckOptions::default());
             let solution = run.solve(&spec, &solver).map_err(other_error_to_py)?;

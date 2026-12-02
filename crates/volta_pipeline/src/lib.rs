@@ -22,7 +22,7 @@ pub mod stages;
 
 pub use aggregate::{Decision, GraphBranch, KernelEvidence, Verdict, decide};
 pub use equivalence::{Element, EquivalenceVerdict, check_equivalence, confirm_differences};
-pub use frontend::{Frontend, FrontendError, GraphEvidence, Isa, KernelRun, SolveError};
+pub use frontend::{Frontend, FrontendError, GraphEvidence, Isa, KernelRun, SolveError, Solvers};
 pub use kernel::{KernelVerification, verify_kernel};
 pub use solve::{
     DEFAULT_LEAN_NAMESPACE, InvalidSpec, LeanChallenge, LeanProver, LeanSolution, Solution, Solver,

@@ -8,7 +8,7 @@ use volta_expr::SymbolicOutputs;
 use volta_graph::Assumption;
 use volta_graph_check::GraphConclusion;
 use volta_pipeline::{
-    EquivalenceVerdict, GraphEvidence, Isa, Solver, Spec, Verdict, check_equivalence,
+    EquivalenceVerdict, GraphEvidence, Isa, Solver, Solvers, Spec, Verdict, check_equivalence,
 };
 use volta_ptx_analysis::AnalysisConfig;
 use volta_trainium_analysis::frontend::ast::Kernel;
@@ -171,7 +171,12 @@ fn nki_kernel_with_a_race_is_rejected() {
     let source = include_str!("check_failure/back_to_back_dmas.py");
     let run = Isa::Trainium
         .frontend()
-        .analyze(source, None, AnalysisConfig::new((1, 1, 1)))
+        .analyze(
+            source,
+            None,
+            AnalysisConfig::new((1, 1, 1)),
+            Solvers::Canonical,
+        )
         .unwrap();
     assert!(run.outputs.is_ok());
     let GraphEvidence::Checked { report, .. } = &run.graph else {
