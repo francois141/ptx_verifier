@@ -10,11 +10,12 @@ use volta_common::file_cache::FileCache;
 use volta_common::report::{Report, report_error};
 use volta_common::run_log;
 use volta_equivalence::EquivCheckOptions;
+use volta_equivalence::check::EquivCheckReport;
 use volta_equivalence::equiv::DEFAULT_RECYCLE_TERMS;
 use volta_expr::rewrite::Rewrites;
 use volta_pipeline::{
-    DEFAULT_LEAN_NAMESPACE, FrontendError, GraphEvidence, Isa, LeanSolution, Solution, Solver,
-    claim, domain,
+    DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, GraphEvidence, Isa, LeanSolution,
+    Solution, Solver, SpecCheckTimes, claim, domain,
 };
 use volta_ptx_analysis::LaunchFile;
 
@@ -329,8 +330,16 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
         }
     };
     let vc_secs = vc_start.elapsed().as_secs_f64();
-    if let Solution::Canonical { verdict, report } = &solution {
+    if let Solution::Canonical {
+        verdict,
+        report,
+        times,
+    } = &solution
+    {
         print_spec_check("solve", verdict, report.as_ref(), exec_secs, vc_secs, log);
+        if let Some(report) = report {
+            print_stages(&run.times, times, report);
+        }
     }
     let decision = run.decide(&solution);
     log.record(&format!(
@@ -339,4 +348,25 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
         decision.verdict.name()
     ));
     print_decision(&decision)
+}
+
+/// Each stage's seconds, in pipeline order: `time:` is the frontend's four plus their glue, and
+/// `VC check:` the solver's five plus its index-set check, sampling and freeing.
+fn print_stages(frontend: &FrontendTimes, solver: &SpecCheckTimes, report: &EquivCheckReport) {
+    let stages = [
+        ("parse", frontend.parse),
+        ("execute", frontend.execute),
+        ("graph", frontend.graph),
+        ("lift", frontend.lift),
+        ("unfold", solver.unfold),
+        ("rewrite", solver.rewrite),
+        ("pair", report.pair_time),
+        ("group", report.group_time),
+        ("decide", report.check_time()),
+    ];
+    let line: Vec<String> = stages
+        .iter()
+        .map(|(name, time)| format!("{name} {:.3}s", time.as_secs_f64()))
+        .collect();
+    println!("stages: {}", line.join("  "));
 }

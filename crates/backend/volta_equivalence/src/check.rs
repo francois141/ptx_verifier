@@ -123,6 +123,9 @@ pub struct EquivCheckReport {
     /// that account "VC generation" as symbolic execution plus pairing
     /// add this to their execution time.
     pub pair_time: Duration,
+    /// Time spent grouping the checked elements equal up to a renaming of their atoms
+    /// (`elements_solved` groups), so the decision procedure solves one element per group.
+    pub group_time: Duration,
     /// Total f64-oracle time (`verify_verdict`, iteration 1 only). `Some` exactly when
     /// `EquivCheckOptions::verify_numeric` was set (`None` = oracle off, not free); kept out of
     /// `check_iters` so solve timings don't move when the oracle is toggled.
@@ -270,7 +273,9 @@ pub fn check_output_equivalence_with(
     let elements_total: u64 = paired.iter().map(|(_, common)| common.len() as u64).sum();
     let checked = sampled_elements(&paired, options.sample);
     let roots: Vec<(ExprId, ExprId)> = checked.iter().map(|&(_, _, r, o)| (r, o)).collect();
+    let group_start = Instant::now();
     let representative = representatives(&reference.arena, &optimized.arena, &roots);
+    let group_time = group_start.elapsed();
     let solved: Vec<usize> = (0..checked.len())
         .filter(|&slot| representative[slot] == slot)
         .collect();
@@ -346,6 +351,7 @@ pub fn check_output_equivalence_with(
         check_iters,
         element_checks,
         pair_time,
+        group_time,
         verify_time,
     })
 }

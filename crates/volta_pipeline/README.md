@@ -17,7 +17,8 @@ artifacts and never call each other or the stage.
 
 - **`verify_kernel(module, kernel, config) -> KernelVerification`**
   (`kernel.rs`): runs the analysis, then `volta_graph_check::check_graph` on its
-  graph. Returns the analysis result with the graph report.
+  graph. Returns the analysis result with the graph report, and how long each took
+  (`execute_time`, `graph_time`).
 - **`check_equivalence(...) -> EquivalenceVerdict`** (`equivalence.rs`): runs
   `volta_equivalence` over the two sides' symbolic outputs. A claimed
   difference counts as a refutation only once the numeric oracle separates it
@@ -33,6 +34,12 @@ artifacts and never call each other or the stage.
 
   The `Decision` carries the verdict, its evidence, and the union of the
   modeling assumptions the analyses ran under.
+- **Stage timings** (`stages.rs`): every `KernelRun` carries `FrontendTimes`, the wall time of
+  its frontend's parse, execute (IR lowering and symbolic execution, recording the event
+  graph), graph (the graph checks) and lift (lowering the outputs to the simplified
+  expressions), timed alike for all three ISAs; `Solution::Canonical` carries
+  `SpecCheckTimes`, the spec's unfolding and the activation rewriting. With the report's
+  `pair_time`, `group_time` and `check_time()` they are the stages `volta solve` prints.
 
 ## Tests
 

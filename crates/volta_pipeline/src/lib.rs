@@ -18,6 +18,7 @@ pub mod equivalence;
 pub mod frontend;
 pub mod kernel;
 pub mod solve;
+pub mod stages;
 
 pub use aggregate::{Decision, GraphBranch, KernelEvidence, Verdict, decide};
 pub use equivalence::{Element, EquivalenceVerdict, check_equivalence, confirm_differences};
@@ -27,3 +28,4 @@ pub use solve::{
     DEFAULT_LEAN_NAMESPACE, InvalidSpec, LeanChallenge, LeanProver, LeanSolution, Solution, Solver,
     Spec, check_against_spec, claim, domain, state_against_spec,
 };
+pub use stages::{FrontendTimes, SpecCheckTimes};

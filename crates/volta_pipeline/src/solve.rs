@@ -13,8 +13,9 @@ use volta_expr::SymbolicOutputs;
 use volta_lean::{Claim, ClaudeCode, Domain, LeanProof, ToolServer, to_lean};
 use volta_spec::{InstantiateErrorKind, OutputSpec, ParsedSpec, SpecEnv, SpecError};
 
-use crate::equivalence::{EquivalenceVerdict, check_equivalence};
+use crate::equivalence::{EquivalenceVerdict, check_equivalence_timed};
 use crate::frontend::SolveError;
+use crate::stages::{SpecCheckTimes, timed};
 
 /// The namespace of the Lean module the Lean solver writes, unless the caller names one.
 pub const DEFAULT_LEAN_NAMESPACE: &str = "VoltaChallenge";
@@ -171,9 +172,18 @@ pub fn check_against_spec(
     spec: &Spec,
     options: &EquivCheckOptions,
 ) -> Result<(EquivalenceVerdict, Option<EquivCheckReport>), SpecError> {
+    check_against_spec_timed(kernel, spec, options).map(|(verdict, report, _)| (verdict, report))
+}
+
+/// [`check_against_spec`], with the times of its stages before the decision procedure.
+fn check_against_spec_timed(
+    kernel: &mut SymbolicOutputs,
+    spec: &Spec,
+    options: &EquivCheckOptions,
+) -> Result<(EquivalenceVerdict, Option<EquivCheckReport>, SpecCheckTimes), SpecError> {
     // Before sampling truncates either side, so a sampled prefix cannot hide an unwritten element.
     if let Some(mismatch) = spec.index_set_mismatch(kernel)? {
-        return Ok((mismatch, None));
+        return Ok((mismatch, None, SpecCheckTimes::default()));
     }
     let untruncated: u64 = kernel
         .outputs
@@ -181,7 +191,10 @@ pub fn check_against_spec(
         .filter(|(n, _)| spec.arrays.contains(n))
         .map(|(_, elems)| elems.len() as u64)
         .sum();
-    let baseline = volta_spec::unfold(&spec.outputs, &spec.env, options.sample)?.lower()?;
+    let (baseline, unfold) = timed(|| -> Result<SymbolicOutputs, SpecError> {
+        Ok(volta_spec::unfold(&spec.outputs, &spec.env, options.sample)?.lower()?)
+    });
+    let baseline = baseline?;
     let written = (options.sample > 0).then(|| {
         let written = kernel.outputs.clone();
         for (name, elems) in &mut kernel.outputs {
@@ -191,7 +204,8 @@ pub fn check_against_spec(
         }
         written
     });
-    let (mut verdict, mut report) = check_equivalence(kernel, &baseline, &spec.arrays, options);
+    let (mut verdict, mut report, rewrite) =
+        check_equivalence_timed(kernel, &baseline, &spec.arrays, options);
     if let Some(written) = written {
         kernel.outputs = written;
     }
@@ -202,7 +216,7 @@ pub fn check_against_spec(
         *total = (*total).max(untruncated);
         *checked = (*checked).min(*total);
     }
-    Ok((verdict, report))
+    Ok((verdict, report, SpecCheckTimes { unfold, rewrite }))
 }
 
 /// Lean statements of `claim` comparing every element of `kernel` with `spec`'s.
@@ -237,6 +251,7 @@ pub enum Solution {
     Canonical {
         verdict: EquivalenceVerdict,
         report: Option<EquivCheckReport>,
+        times: SpecCheckTimes,
     },
     Lean(LeanSolution),
 }
@@ -301,6 +316,7 @@ pub(crate) fn solve(
                 Solver::Canonical(_) => Solution::Canonical {
                     verdict,
                     report: None,
+                    times: SpecCheckTimes::default(),
                 },
                 Solver::Lean { .. } => Solution::Lean(LeanSolution::Stopped(verdict)),
             });
@@ -308,9 +324,13 @@ pub(crate) fn solve(
     };
     match solver {
         Solver::Canonical(options) => {
-            let (verdict, report) =
-                check_against_spec(kernel, spec, options).map_err(SolveError::Spec)?;
-            Ok(Solution::Canonical { verdict, report })
+            let (verdict, report, times) =
+                check_against_spec_timed(kernel, spec, options).map_err(SolveError::Spec)?;
+            Ok(Solution::Canonical {
+                verdict,
+                report,
+                times,
+            })
         }
         Solver::Lean {
             claim,

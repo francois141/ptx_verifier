@@ -13,6 +13,7 @@ use volta_ptx_analysis::AnalysisConfig;
 
 use crate::aggregate::{Decision, GraphBranch, KernelEvidence, decide};
 use crate::solve::{Solution, Solver, Spec, solve};
+use crate::stages::FrontendTimes;
 
 // =========================================================================
 // NVIDIA PTX
@@ -119,6 +120,7 @@ pub struct KernelRun {
     /// The written output elements, or why the run has none.
     pub outputs: Result<SymbolicOutputs, String>,
     pub graph: GraphEvidence,
+    pub times: FrontendTimes,
 }
 
 pub enum GraphEvidence {
