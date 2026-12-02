@@ -24,7 +24,9 @@ sample standard deviation over the runs, from the times the commands print, file
 the Lean check's wall time; the peak memory is the largest peak resident set of `volta solve` over
 the runs. A phase that fails in any run (a rejected run, an exhausted decision procedure, a proof
 Lean does not accept) shows as --- in its cell with its reason as a note, and the exit status is 1.
-`plot.py` then draws the figure from `results.json`.
+Each run also keeps the seconds of each stage `volta solve` prints on its `stages:` line (parse,
+execute, graph, lift, unfold, rewrite, pair, group, decide), and `plot.py` then draws the figure from
+`results.json`, each bar split into those stages.
 """
 
 import argparse
@@ -35,7 +37,7 @@ import shutil
 import statistics
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 BENCHMARK_ROOT = Path(__file__).resolve().parent
@@ -52,6 +54,7 @@ RUNS = 5
 TILE_M, TILE_N = 256, 64
 OUTPUTS = TILE_M * TILE_N
 LEAN_MAX_K = 128
+STAGES = ("parse", "execute", "graph", "lift", "unfold", "rewrite", "pair", "group", "decide")
 CLANG = os.environ.get("CLANG", "/opt/homebrew/opt/llvm@21/bin/clang")
 CUDA_FLAGS = ["-x", "cuda", "--cuda-device-only", "--cuda-gpu-arch=sm_80", "-nocudainc", "-nocudalib", "-O2", "-S"]
 PROOF_STEPS = ("unfold VoltaChallenge.{name}", "intros", "ring")
@@ -106,6 +109,8 @@ class Run:
     canonical_secs: Phase
     lean_secs: Phase
     peak_bytes: int
+    stages: dict[str, float] = field(default_factory=dict)
+    """`volta solve`'s `stages:` line, its stages' seconds by name; empty when it failed."""
 
     def total_secs(self) -> Phase:
         """Execution plus the canonical solver, the time the figure plots."""
@@ -205,20 +210,27 @@ def seconds(pattern: str, output: str, command: str) -> float:
     return float(found.group(1))
 
 
-def canonical(isa: Isa, k: int) -> tuple[Phase, Phase, int]:
-    """`volta solve` against the spec: the execution's and the canonical solver's seconds."""
+def stage_seconds(output: str) -> dict[str, float]:
+    """The seconds of each stage `volta solve` names on its `stages:` line."""
+    line = re.search(r"^stages: (.*)$", output, re.MULTILINE)
+    return {name: float(secs) for name, secs in re.findall(r"(\w+) ([0-9.]+)s", line.group(1))} if line else {}
+
+
+def canonical(isa: Isa, k: int) -> tuple[Phase, Phase, int, dict[str, float]]:
+    """`volta solve` against the spec: the execution's and the canonical solver's seconds, its
+    peak resident bytes, and its stages' seconds."""
     kernel = BENCHMARK_ROOT / isa.kernel_file
     command = ["solve", str(kernel), *isa.kernel_args(k), "--print-outputs", "0"]
     solved, failed, peak = run_volta(command)
     executed = re.search(r"time: ([0-9.]+)s", solved)
     exec_secs = float(executed.group(1)) if executed else (failed or Failed("volta solve: no time line"))
     if failed is not None:
-        return exec_secs, failed, peak
+        return exec_secs, failed, peak, {}
     if "\nEQUIVALENT" not in solved:
         if any(line.startswith("error:") for line in solved.splitlines()):
-            return exec_secs, failure("volta solve", solved), peak
-        return exec_secs, Failed("volta solve: the outputs are not proved equal to the spec"), peak
-    return exec_secs, seconds(r"VC check: ([0-9.]+)s", solved, "volta solve"), peak
+            return exec_secs, failure("volta solve", solved), peak, {}
+        return exec_secs, Failed("volta solve: the outputs are not proved equal to the spec"), peak, {}
+    return exec_secs, seconds(r"VC check: ([0-9.]+)s", solved, "volta solve"), peak, stage_seconds(solved)
 
 
 def proof(challenge: str) -> str:
@@ -254,14 +266,14 @@ def lean(isa: Isa, k: int, timeout: float, keep: bool) -> Phase:
 
 def benchmark(isa: Isa, k: int, with_lean: bool, lean_max_k: int, lean_timeout: float, keep: bool) -> Run:
     """Lean past `lean_max_k` is not run and reported as infinite."""
-    exec_secs, canonical_secs, peak = canonical(isa, k)
+    exec_secs, canonical_secs, peak, stages = canonical(isa, k)
     if not with_lean:
         lean_secs = NOT_RUN
     elif k > lean_max_k:
         lean_secs = SKIPPED
     else:
         lean_secs = lean(isa, k, lean_timeout, keep)
-    return Run(exec_secs, canonical_secs, lean_secs, peak)
+    return Run(exec_secs, canonical_secs, lean_secs, peak, stages)
 
 
 def cell(summary: Summary, notes: list[str]) -> str:
@@ -302,7 +314,11 @@ def load_results() -> dict[tuple[str, int], list[Run]]:
         return {}
     return {
         (row["isa"], row["k"]): [
-            Run(*(phase_from_json(run[name]) for name in ("exec", "canonical", "lean")), run["peak_bytes"])
+            Run(
+                *(phase_from_json(run[name]) for name in ("exec", "canonical", "lean")),
+                run["peak_bytes"],
+                run.get("stages", {}),
+            )
             for run in row["runs"]
         ]
         for row in json.loads(RESULTS.read_text())
@@ -321,6 +337,7 @@ def save_results(results: dict[tuple[str, int], list[Run]]) -> None:
                     "canonical": phase_json(run.canonical_secs),
                     "lean": phase_json(run.lean_secs),
                     "peak_bytes": run.peak_bytes,
+                    "stages": run.stages,
                 }
                 for run in runs
             ],
@@ -348,6 +365,17 @@ def markdown_report(
             )
             rows.append([str(k), *(cell(summarize(phase), notes) for phase in phases)])
         sections += [f"## {isa.title}", "", *table(heads, rows), ""]
+    stage_sections = []
+    for isa in isas:
+        rows = []
+        for k in sizes:
+            runs = results[(isa.key, k)]
+            if not all(run.stages for run in runs):
+                continue
+            means = [statistics.mean(run.stages.get(stage, 0.0) for run in runs) for stage in STAGES]
+            rows.append([str(k), *(f"{secs:.3f}" for secs in means)])
+        if rows:
+            stage_sections += [f"### {isa.title}", "", *table(["K", *(f"{s} (s)" for s in STAGES)], rows), ""]
     memory_rows = [
         [str(k)] + [f"{max(run.peak_bytes for run in results[(isa.key, k)]) / 2**30:.1f}" for isa in isas]
         for k in sizes
@@ -376,6 +404,16 @@ def markdown_report(
             *sections,
             *(f"<sup>{i + 1}</sup> {note}  " for i, note in enumerate(notes)),
             *([""] if notes else []),
+            "## Stages",
+            "",
+            "The mean seconds of each stage `volta solve` times, over the runs that completed: *parse*,",
+            "*execute* (lowering to the frontend's IR and symbolic execution) and *graph* (the graph checks)",
+            "make up *exec*, with *lift* (lifting the outputs to the simplified expressions); *unfold* (the",
+            "spec's unfolding), *rewrite* (activation rewriting, the rest of lifting), *pair*, *group*",
+            "(grouping outputs equal up to a renaming of their atoms) and *decide* (the decision",
+            "procedure, one output per group) make up *canonical*.",
+            "",
+            *stage_sections,
             "## Peak memory",
             "",
             "The largest peak resident set of `volta solve` over the runs.",
@@ -448,7 +486,7 @@ def main() -> None:
     print(f"Wrote {REPORT.relative_to(REPO_ROOT)}", flush=True)
     plot(isas, args.sizes)
     phases = [p for runs in results.values() for run in runs for p in (run.exec_secs, run.canonical_secs, run.lean_secs)]
-    sys.exit(1 if any(isinstance(p, Failed) and p is not NOT_RUN for p in phases) else 0)
+    sys.exit(1 if any(isinstance(p, Failed) and p != NOT_RUN for p in phases) else 0)
 
 
 if __name__ == "__main__":
