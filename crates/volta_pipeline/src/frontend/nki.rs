@@ -9,7 +9,7 @@ use volta_trainium_analysis::frontend::error::ParseError;
 use volta_trainium_analysis::frontend::parse::{asserted_shapes, parse_kernel};
 use volta_trainium_analysis::{Execution, OrderingPolicy, evaluate, lower_kernel, record_graph};
 
-use super::{Frontend, FrontendError, GraphEvidence, KernelRun, only_kernel};
+use super::{Frontend, FrontendError, GraphEvidence, KernelRun, Solvers, only_kernel};
 use crate::stages::{FrontendTimes, timed};
 
 pub struct NkiFrontend;
@@ -21,6 +21,7 @@ impl Frontend for NkiFrontend {
         source: &str,
         kernel: Option<&str>,
         launch: AnalysisConfig,
+        solvers: Solvers,
     ) -> Result<KernelRun, FrontendError> {
         if !is_empty(&launch) {
             return Err(FrontendError::Launch(
@@ -70,6 +71,7 @@ impl Frontend for NkiFrontend {
                 graph: graph_time,
                 lift: Default::default(),
             },
+            solvers,
         ))
     }
 }

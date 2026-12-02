@@ -15,7 +15,7 @@ use volta_equivalence::equiv::DEFAULT_RECYCLE_TERMS;
 use volta_expr::rewrite::Rewrites;
 use volta_pipeline::{
     DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, GraphEvidence, Isa, LeanSolution,
-    Solution, Solver, SpecCheckTimes, claim, domain,
+    Solution, Solver, Solvers, SpecCheckTimes, claim, domain,
 };
 use volta_ptx_analysis::LaunchFile;
 
@@ -200,7 +200,11 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
 
     println!("{}: {} kernel", file.display(), isa.name());
     let start = Instant::now();
-    let mut run = match isa.frontend().analyze(&source, kernel, config) {
+    let solvers = match &action {
+        KernelAction::Solve(_) => Solvers::Canonical,
+        KernelAction::ExtractLean { .. } => Solvers::CanonicalAndLean,
+    };
+    let mut run = match isa.frontend().analyze(&source, kernel, config, solvers) {
         Ok(run) => run,
         Err(FrontendError::Parse {
             title,
