@@ -54,8 +54,9 @@ time for bounded memory. One warm FlashAttention row can retain several GiB.
 - `check_output_equivalence_with(ref, opt, arrays, EquivCheckOptions)`: the
   per-element check. Options: `sample`, `verify_numeric`, `recycle_terms`, and
   `iterations` (re-solve N times with fresh sessions, for cold-start timings and
-  a determinism check). The report has the outcome, checked/total counts and
-  per-iteration and per-element timings.
+  a determinism check). The report has the outcome, checked/total counts,
+  per-iteration and per-element timings, and the time spent pairing the outputs
+  (`pair_time`) and grouping them equal up to a renaming of their atoms (`group_time`).
 
 ## Numeric oracle (`numeric.rs`)
 

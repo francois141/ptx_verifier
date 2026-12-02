@@ -1,6 +1,6 @@
 //! One kernel through the analysis stage and the graph branch.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use volta_common::logging::info;
 use volta_graph::Terminal;
@@ -12,6 +12,9 @@ use volta_ptx_analysis::{AnalysisConfig, AnalysisError, AnalysisResult, analyze}
 pub struct KernelVerification {
     pub analysis: AnalysisResult,
     pub graph: GraphReport,
+    /// Lowering and symbolic execution, and the graph checks, as `FrontendTimes` counts them.
+    pub execute_time: Duration,
+    pub graph_time: Duration,
 }
 
 /// Run the analysis stage, then the graph branch's checks over its graph. An `Err` is a
@@ -28,9 +31,10 @@ pub fn verify_kernel(
 
     let start = Instant::now();
     let analysis = analyze(module, kernel, config)?;
+    let execute_time = start.elapsed();
     info!(
         "[analysis] event graph extracted in {:.3}s: {} events, trace {}",
-        start.elapsed().as_secs_f64(),
+        execute_time.as_secs_f64(),
         analysis.graph.events().len(),
         describe_terminal(analysis.graph.terminal())
     );
@@ -38,12 +42,15 @@ pub fn verify_kernel(
 
     let start = Instant::now();
     let graph = check_graph(&analysis.graph);
-    info!(
-        "[graph] checks done in {:.3}s",
-        start.elapsed().as_secs_f64()
-    );
+    let graph_time = start.elapsed();
+    info!("[graph] checks done in {:.3}s", graph_time.as_secs_f64());
 
-    Ok(KernelVerification { analysis, graph })
+    Ok(KernelVerification {
+        analysis,
+        graph,
+        execute_time,
+        graph_time,
+    })
 }
 
 fn describe_terminal(terminal: &Terminal) -> String {
