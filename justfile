@@ -65,7 +65,7 @@ format-python:
 
 # ===== Tools ==================================================================
 
-# Count the lines of code (Rust, Python), per crate and per language
+# Count the lines of code of the crates (Rust and Python), per crate and per language
 loc *args:
     python3 scripts/loc.py {{args}}
 
