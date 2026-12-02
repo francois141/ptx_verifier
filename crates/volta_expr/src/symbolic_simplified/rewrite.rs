@@ -1,14 +1,20 @@
 //! Local rewrites of an expression graph into equal nodes both sides of an equivalence check
 //! reach: PyTorch's tanh GELU into one [`crate::ExprNode::Gelu`], the selects of PyTorch's
 //! piecewise activations into the `max` and `min` forms their specs state, LLVM's denormal
-//! guard of `exp` into the `exp` it guards, and CUDA's accurate `expf` into `exp`, one module per pattern. `volta_pipeline` applies them to both sides of an equivalence check.
+//! guard of `exp` into the `exp` it guards, CUDA's accurate `expf` into `exp`, and the
+//! polynomial approximations of libdevice's `tanhf`, `erff` and `logf` and of Abramowitz and
+//! Stegun's `erf` into the functions they approximate, one module per pattern. `volta_pipeline`
+//! applies them to both sides of the canonical solver's equivalence check, never to a Lean claim.
 
 mod accurate_exp;
 mod denormal_exp;
 mod elu;
+mod erf;
 pub mod gelu;
 mod hardtanh;
 mod leaky_relu;
+mod libdevice_log;
+mod libdevice_tanh;
 mod node;
 mod patterns;
 mod softshrink;
@@ -76,6 +82,17 @@ fn replacement(arena: &mut Cow<'_, ExprArena>, id: ExprId) -> Option<ExprId> {
         return Some(found.build(arena.to_mut()));
     }
     if let Some(found) = accurate_exp::accurate_exp(arena, id) {
+        return Some(found.build(arena.to_mut()));
+    }
+    if let Some(found) = libdevice_tanh::libdevice_tanh(arena, id) {
+        return Some(found.build(arena.to_mut()));
+    }
+    if let Some(found) =
+        erf::libdevice_erf(arena, id).or_else(|| erf::abramowitz_stegun_erf(arena, id))
+    {
+        return Some(found.build(arena.to_mut()));
+    }
+    if let Some(found) = libdevice_log::libdevice_log(arena, id) {
         return Some(found.build(arena.to_mut()));
     }
     None

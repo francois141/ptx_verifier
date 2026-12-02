@@ -191,7 +191,7 @@ fn read_challenge(
         text.push('\n');
         text.push_str(line);
     }
-    
+
     Ok(capped(&text))
 }
 

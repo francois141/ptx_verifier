@@ -246,16 +246,68 @@ impl HbView<'_> {
         self.observers(op).iter().any(|&p| self.thread_hb(p))
     }
 
-    /// The releases, recorded so far, of generations that join `op`'s completion or the
-    /// completion of an op whose issue `op`'s effects reached.
+    /// The earliest release on each thread, recorded so far, of the generations that join
+    /// `op`'s completion or the completion of an op whose issue `op`'s effects reached: a later
+    /// release on that thread reaches only what the earliest reaches.
     pub fn observers(&self, op: AsyncOpId) -> &[ThreadPoint] {
-        self.state.observers.get(&op).map_or(&[], Vec::as_slice)
+        self.state
+            .observers
+            .get(op.0 as usize)
+            .map_or(&[], Vec::as_slice)
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct SweepState {
-    observers: HashMap<AsyncOpId, Vec<ThreadPoint>>,
+    /// By op id.
+    observers: Vec<Vec<ThreadPoint>>,
+    /// By op id, a bit per thread with an observer of the op.
+    observed_on: Vec<Vec<u64>>,
+    /// Per thread, each op with an observer on it, at its earliest, in recording order: the
+    /// indices only grow, as the sweep records a thread's releases in program order.
+    first_observed: Vec<Vec<(u32, AsyncOpId)>>,
+    /// `carried[t][s]`: how far into `first_observed[s]` every op has an observer on `t`.
+    carried: Vec<Vec<usize>>,
+}
+
+impl SweepState {
+    fn new(threads: usize, ops: usize) -> SweepState {
+        SweepState {
+            observers: vec![Vec::new(); ops],
+            observed_on: vec![vec![0; threads.div_ceil(64)]; ops],
+            first_observed: vec![Vec::new(); threads],
+            carried: vec![vec![0; threads]; threads],
+        }
+    }
+
+    /// Records `p` as an observer of `op` unless an earlier release on its thread is one.
+    fn observe(&mut self, op: AsyncOpId, p: ThreadPoint) {
+        let (o, t) = (op.0 as usize, p.thread.0 as usize);
+        let (word, bit) = (t / 64, 1u64 << (t % 64));
+        if self.observed_on[o][word] & bit != 0 {
+            return;
+        }
+        self.observed_on[o][word] |= bit;
+        self.observers[o].push(p);
+        self.first_observed[t].push((p.index, op));
+    }
+
+    /// Records `p` as an observer of every op whose effects reached an issue at `clock`: the
+    /// ops observed on some thread `s` at or before `clock[s]`. Each such prefix only grows
+    /// (a later observer on `s` lies past every clock of an earlier issue), so a cursor per
+    /// pair of threads visits each recorded observation once per observing thread.
+    fn observe_carried(&mut self, clock: &[u32], p: ThreadPoint) {
+        let t = p.thread.0 as usize;
+        for (s, &reached) in clock.iter().enumerate() {
+            while let Some(&(index, x)) = self.first_observed[s].get(self.carried[t][s]) {
+                if index > reached {
+                    break;
+                }
+                self.carried[t][s] += 1;
+                self.observe(x, p);
+            }
+        }
+    }
 }
 
 fn sweep(graph: &EventGraph, admission: Admission, mut visit: impl FnMut(EventId, &HbView)) {
@@ -264,9 +316,7 @@ fn sweep(graph: &EventGraph, admission: Admission, mut visit: impl FnMut(EventId
     let mut index = vec![0u32; n];
     let mut generation_clock: HashMap<GenerationId, Vec<u32>> = HashMap::new();
     let mut issue_clock: HashMap<AsyncOpId, Vec<u32>> = HashMap::new();
-    // Without the issue carried, the async ops whose effects reached each op's issue.
-    let mut carried: HashMap<AsyncOpId, Vec<AsyncOpId>> = HashMap::new();
-    let mut state = SweepState::default();
+    let mut state = SweepState::new(n, graph.async_ops().len());
 
     let mut thread_joins: HashMap<EventId, GenerationId> = HashMap::new();
     // A fence release's event may be any thread event, another generation's join included.
@@ -328,26 +378,18 @@ fn sweep(graph: &EventGraph, admission: Admission, mut visit: impl FnMut(EventId
                             index: index[ti],
                         };
                         for &op in joined_ops.get(&g).map_or(&[][..], Vec::as_slice) {
-                            state.observers.entry(op).or_default().push(p);
-                            for &x in carried.get(&op).map_or(&[][..], Vec::as_slice) {
-                                state.observers.entry(x).or_default().push(p);
+                            state.observe(op, p);
+                            // Without the issue carried, `p` observes the ops whose effects
+                            // reached `op`'s issue.
+                            if !admission.carries_issue()
+                                && let Some(clock) = issue_clock.get(&op)
+                            {
+                                state.observe_carried(clock, p);
                             }
                         }
                     }
                     EventKind::AsyncIssue(op) => {
                         issue_clock.insert(op, clocks[ti].clone());
-                        if !admission.carries_issue() {
-                            let clock = &clocks[ti];
-                            let reached: Vec<AsyncOpId> = state
-                                .observers
-                                .iter()
-                                .filter(|(_, obs)| {
-                                    obs.iter().any(|o| clock[o.thread.0 as usize] >= o.index)
-                                })
-                                .map(|(&x, _)| x)
-                                .collect();
-                            carried.insert(op, reached);
-                        }
                     }
                     _ => {}
                 }

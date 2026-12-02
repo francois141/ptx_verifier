@@ -252,7 +252,7 @@ impl Workspace {
                 replay.join().expect("running leanchecker does not panic"),
             )
         });
-        
+
         let (statements, replay) = (statements?, replay?);
 
         if !statements.succeeded() {
