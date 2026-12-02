@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use volta_common::logging::warn;
@@ -64,6 +65,33 @@ pub struct AgentRun {
     pub turns: u64,
     pub cost_usd: Option<f64>,
     pub usage: Usage,
+    /// Each `check_proof` call, from the agent's request to its result, since the session began.
+    pub checks: Vec<ToolSpan>,
+}
+
+/// When one tool call ran, as offsets from the start of the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolSpan {
+    pub start: Duration,
+    pub end: Duration,
+}
+
+impl AgentRun {
+    /// The time some `check_proof` call was running: overlapping calls count once.
+    pub fn checking(&self) -> Duration {
+        let mut spans = self.checks.clone();
+        spans.sort_by_key(|span| span.start);
+        let mut busy = Duration::ZERO;
+        let mut covered = Duration::ZERO;
+        for span in spans {
+            let start = span.start.max(covered);
+            if span.end > start {
+                busy += span.end - start;
+                covered = span.end;
+            }
+        }
+        busy
+    }
 }
 
 /// `explicit`, else `$VOLTA_CLAUDE`, `claude` on `PATH`, then `$CLAUDE_CODE_EXECPATH` (the
@@ -178,13 +206,13 @@ impl ClaudeCode {
             .expect("stdin is piped")
             .write_all(task.as_bytes());
         let stdout = child.stdout.take().expect("stdout is piped");
-        let followed = follow(stdout, transcript, &allowed, observer);
+        let followed = follow(stdout, transcript, &allowed, observer, Instant::now());
         if !matches!(child.try_wait(), Ok(Some(_))) {
             let _ = child.kill();
         }
         let status = child.wait().map_err(Error::process(&self.executable))?;
 
-        let Some(result) = followed? else {
+        let Some((result, checks)) = followed? else {
             return Err(Error::NoSessionResult {
                 status,
                 stderr: tail(&errors_path),
@@ -207,21 +235,25 @@ impl ClaudeCode {
                 cache_creation_input_tokens: tokens("cache_creation_input_tokens"),
                 cache_read_input_tokens: tokens("cache_read_input_tokens"),
             },
+            checks,
         })
     }
 }
 
 /// Copies the session's events to `transcript` as they arrive, reporting the agent's words and
-/// tool calls, and returns its final `result` event.
+/// tool calls, and returns its final `result` event with when each `check_proof` ran.
 fn follow(
     stdout: ChildStdout,
     transcript: &Path,
     allowed: &[String],
     observer: Observer<'_>,
-) -> Result<Option<Value>, Error> {
+    started: Instant,
+) -> Result<Option<(Value, Vec<ToolSpan>)>, Error> {
     let mut events = File::create(transcript).map_err(Error::io(transcript))?;
     let mut result = None;
     let mut tool_names = HashMap::new();
+    let mut pending_checks = HashMap::new();
+    let mut checks = Vec::new();
 
     for line in BufReader::new(stdout).lines() {
         let line = line.map_err(Error::io(transcript))?;
@@ -246,6 +278,13 @@ fn follow(
             }
             Some("assistant" | "user") => {
                 for block in event["message"]["content"].as_array().into_iter().flatten() {
+                    time_check(
+                        block,
+                        &tool_names,
+                        &mut pending_checks,
+                        &mut checks,
+                        started,
+                    );
                     if let Some(progress) = block_progress(block, &mut tool_names) {
                         report(observer, progress);
                     }
@@ -255,7 +294,39 @@ fn follow(
             _ => {}
         }
     }
-    Ok(result)
+    Ok(result.map(|result| (result, checks)))
+}
+
+/// Opens a span at a `check_proof` request and closes it at its result; `tool_names` holds the
+/// requests seen before `block`.
+fn time_check(
+    block: &Value,
+    tool_names: &HashMap<String, String>,
+    pending: &mut HashMap<String, Duration>,
+    checks: &mut Vec<ToolSpan>,
+    started: Instant,
+) {
+    let now = started.elapsed();
+    let check = Tool::CheckProof.name();
+    match block["type"].as_str() {
+        Some("tool_use") => {
+            let full = block["name"].as_str().unwrap_or_default();
+            if full.rsplit("__").next() == Some(check)
+                && let Some(id) = block["id"].as_str()
+            {
+                pending.insert(id.to_string(), now);
+            }
+        }
+        Some("tool_result") => {
+            let id = block["tool_use_id"].as_str().unwrap_or_default();
+            if tool_names.get(id).map(String::as_str) == Some(check)
+                && let Some(start) = pending.remove(id)
+            {
+                checks.push(ToolSpan { start, end: now });
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Refuses a session whose tools are not exactly Volta's: another could write a file.

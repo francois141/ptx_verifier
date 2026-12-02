@@ -1,7 +1,7 @@
 //! Each operation's value, computed as it is built by lowering it over placeholders.
 
 use super::node::{ExprArena, ExprId, ExprNode, Type};
-use crate::lower::{lower_operation, raise_real};
+use crate::lower::{Lowering, lower_operation, raise_real};
 use crate::symbolic_simplified as simplified;
 
 impl ExprArena {
@@ -57,7 +57,7 @@ impl ExprArena {
                 .map(|&(_, placeholder)| placeholder)
                 .expect("every child has a placeholder")
         };
-        let result = lower_operation(scratch, node, ty, placeholder_of, strings)?;
+        let result = lower_operation(scratch, node, ty, placeholder_of, strings, Lowering::Folded)?;
 
         if let Some(&(operand, _)) = placeholders.iter().find(|&&(_, p)| p == result) {
             return Some(operand);

@@ -780,7 +780,10 @@ fn test_cvta_shared_round_trip() {
 /// through the generic windows: shared and local ones reach their space, the rest is global.
 #[test]
 fn test_generic_ld_st_resolve_through_the_windows() {
-    analyze!("success/generic_ld_st_resolve_through_the_windows", in_out_config(1, 4));
+    analyze!(
+        "success/generic_ld_st_resolve_through_the_windows",
+        in_out_config(1, 4)
+    );
 }
 
 /// A word whose low half is zero holds its high half widened to f32: nvcc's bf16-to-f32
@@ -792,7 +795,9 @@ fn test_bf16_pair_widened_by_shift_and_mask() {
         array("in", 0x10000, 2, 2, ArrayKind::Input),
         array("out", 0x20000, 4, 1, ArrayKind::Output),
     ];
-    config.params = ["in", "out"].map(|name| ParamValue::ArrayPtr(name.to_string())).to_vec();
+    config.params = ["in", "out"]
+        .map(|name| ParamValue::ArrayPtr(name.to_string()))
+        .to_vec();
     analyze!("success/bf16_pair_widened_by_shift_and_mask", config);
 }
 
@@ -806,7 +811,9 @@ fn test_cvt_integer_rounding_bmsk_and_set() {
         array("in", 0x10000, 4, 2, ArrayKind::Input),
         array("out", 0x20000, 4, 12, ArrayKind::Output),
     ];
-    config.params = ["in", "out"].map(|name| ParamValue::ArrayPtr(name.to_string())).to_vec();
+    config.params = ["in", "out"]
+        .map(|name| ParamValue::ArrayPtr(name.to_string()))
+        .to_vec();
     analyze!("success/cvt_integer_rounding_bmsk_and_set", config);
 }
 
@@ -838,7 +845,9 @@ fn test_atomic_add_reduces_across_warps() {
         array("out", 0x20000, 4, 2, ArrayKind::Output),
         array("acc", 0x30000, 4, 1, ArrayKind::InputOutput),
     ];
-    config.params = ["in", "out", "acc"].map(|name| ParamValue::ArrayPtr(name.to_string())).to_vec();
+    config.params = ["in", "out", "acc"]
+        .map(|name| ParamValue::ArrayPtr(name.to_string()))
+        .to_vec();
     analyze!("success/atomic_add_reduces_across_warps", config);
 }
 
@@ -920,7 +929,10 @@ fn test_tma_swizzle_base_offset_follows_the_destination() {
             value: FieldValue::ArrayPtr("out".to_string()),
         },
     ])];
-    analyze!("success/tma_swizzle_base_offset_follows_the_destination", config);
+    analyze!(
+        "success/tma_swizzle_base_offset_follows_the_destination",
+        config
+    );
 }
 
 /// An `.im2col_no_offs` TMA store walks its im2col map's pixel column from the coordinates with
@@ -959,7 +971,10 @@ fn test_tma_im2col_no_offs_store_walks_the_pixel_column() {
             value: FieldValue::ArrayPtr("in".to_string()),
         },
     ])];
-    analyze!("success/tma_im2col_no_offs_store_walks_the_pixel_column", config);
+    analyze!(
+        "success/tma_im2col_no_offs_store_walks_the_pixel_column",
+        config
+    );
 }
 
 /// Host-encoded tensor maps inside a struct parameter, reached through
@@ -2650,7 +2665,10 @@ fn test_tcgen05_fence_before_thread_sync_orders_the_next_copy() {
     config.params = ["sa", "sb", "out"]
         .map(|name| ParamValue::ArrayPtr(name.to_string()))
         .to_vec();
-    analyze!("success/tcgen05_fence_before_thread_sync_orders_the_next_copy", config);
+    analyze!(
+        "success/tcgen05_fence_before_thread_sync_orders_the_next_copy",
+        config
+    );
 }
 
 /// One warp's `mma.sync.m16n8k256.b1.xor.popc` over a 16x8-word A, an 8x8-word B (one row

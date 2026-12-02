@@ -38,25 +38,19 @@ impl Frontend for PtxFrontend {
         let verified = verify_kernel(&module, kernel, launch)
             .map_err(|e| FrontendError::Analysis(e.to_string()))?;
         let parts = verified.analysis.into_parts();
-        let (outputs, lift) = timed(|| {
-            parts
-                .outputs
-                .map_err(|why| why.to_string())
-                .and_then(|outputs| outputs.lower().map_err(|why| why.to_string()))
-        });
 
-        Ok(KernelRun {
-            outputs,
-            graph: GraphEvidence::Checked {
+        Ok(KernelRun::new(
+            parts.outputs.map_err(|why| why.to_string()),
+            GraphEvidence::Checked {
                 graph: Box::new(parts.graph),
                 report: Box::new(verified.graph),
             },
-            times: FrontendTimes {
+            FrontendTimes {
                 parse,
                 execute: verified.execute_time,
                 graph: verified.graph_time,
-                lift,
+                lift: Default::default(),
             },
-        })
+        ))
     }
 }
