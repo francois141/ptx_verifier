@@ -3,11 +3,10 @@
     python3 scripts/loc.py          # tables per component and per language
     python3 scripts/loc.py --json   # the same counts as JSON
 
-Counts the Rust, Python, JavaScript, CSS and HTML files under `crates/` and
-`scripts/`. Test data (`.ptx`, `.out`, `.spec`, launch JSON) and build output
+Counts the Rust, Python, JavaScript, CSS and HTML files under `crates/`. Test data (`.ptx`, `.out`, `.spec`, launch JSON) and build output
 are not code and are skipped. Every line is code, a comment or blank; code
-under a `tests/` directory, in a `tests.rs` file or in a `test_*.py` file is
-reported in its own column.
+under a `tests/` directory, in a `tests.rs` file, in a `test_*.py` file or in
+a Rust item marked `#[cfg(test)]` is reported in its own column.
 """
 
 import argparse
@@ -16,6 +15,7 @@ import enum
 import io
 import json
 import os
+import re
 import sys
 import tokenize
 from collections.abc import Iterator
@@ -23,10 +23,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SOURCE_ROOTS = ("crates", "scripts")
+SOURCE_ROOTS = ("crates",)
 SKIPPED_DIRS = frozenset({"target", ".venv", "__pycache__", ".pytest_cache", ".git"})
 # Folders of `crates/` that group crates rather than being one.
 CRATE_GROUPS = frozenset({"frontend", "backend"})
+EXCLUDED_COMPONENTS = frozenset()
 
 
 class Language(enum.Enum):
@@ -153,6 +154,8 @@ def source_files(root: Path) -> list[SourceFile]:
             language = LANGUAGE_OF_SUFFIX.get(path.suffix)
             if language is not None:
                 component = component_of(path.relative_to(root))
+                if component in EXCLUDED_COMPONENTS:
+                    continue
                 files.append(SourceFile(path, language, component, role_of(path)))
     return files
 
@@ -224,13 +227,87 @@ def classify_lines(text: str, language: Language) -> list[LineKind]:
     return classify_by_delimiters(text.splitlines(), COMMENT_SYNTAX[language])
 
 
+RUST_LITERAL = re.compile(
+    r'(?P<raw>b?r(?P<hashes>#*)")'
+    r'|(?P<string>b?")'
+    r"|(?P<char>b?'(?:\\.|[^'\\\n])')"
+    r"|(?P<line>//)"
+    r"|(?P<block>/\*)"
+)
+CFG_TEST = re.compile(r"#\[cfg\(test\)\]")
+
+
+def rust_code_only(text: str) -> str:
+    # Blanks comments and literals, keeping newlines, so braces and attributes can be scanned.
+    out = []
+    pos = 0
+    while (match := RUST_LITERAL.search(text, pos)) is not None:
+        out.append(text[pos : match.start()])
+        if match["raw"]:
+            closer = '"' + match["hashes"]
+            end = text.find(closer, match.end())
+            end = len(text) if end < 0 else end + len(closer)
+        elif match["string"]:
+            end = match.end()
+            while end < len(text) and text[end] != '"':
+                end += 2 if text[end] == "\\" else 1
+            end += 1
+        elif match["char"]:
+            end = match.end()
+        elif match["line"]:
+            end = text.find("\n", match.end())
+            end = len(text) if end < 0 else end
+        else:
+            depth, end = 1, match.end()
+            while depth and end < len(text):
+                if text.startswith("/*", end):
+                    depth, end = depth + 1, end + 2
+                elif text.startswith("*/", end):
+                    depth, end = depth - 1, end + 2
+                else:
+                    end += 1
+        out.append(re.sub(r"[^\n]", " ", text[match.start() : end]))
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def rust_test_rows(text: str) -> set[int]:
+    code = rust_code_only(text)
+    rows: set[int] = set()
+    for attribute in CFG_TEST.finditer(code):
+        depth, end = 0, attribute.end()
+        while end < len(code):
+            char = code[end]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif char == ";" and depth == 0:
+                break
+            end += 1
+        first = code.count("\n", 0, attribute.start())
+        rows.update(range(first, first + code.count("\n", attribute.start(), end) + 1))
+    return rows
+
+
 def count_file(file: SourceFile) -> Counts:
-    kinds = classify_lines(file.path.read_text(encoding="utf-8"), file.language)
-    code = kinds.count(LineKind.CODE)
+    text = file.path.read_text(encoding="utf-8")
+    kinds = classify_lines(text, file.language)
+    code_rows = [row for row, kind in enumerate(kinds) if kind is LineKind.CODE]
+    if file.role is Role.TEST:
+        tests = len(code_rows)
+    elif file.language is Language.RUST:
+        test_rows = rust_test_rows(text)
+        tests = sum(row in test_rows for row in code_rows)
+    else:
+        tests = 0
     return Counts(
         files=1,
-        code=code if file.role is Role.SOURCE else 0,
-        tests=code if file.role is Role.TEST else 0,
+        code=len(code_rows) - tests,
+        tests=tests,
         comments=kinds.count(LineKind.COMMENT),
         blank=kinds.count(LineKind.BLANK),
     )
