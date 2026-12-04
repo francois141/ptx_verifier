@@ -129,11 +129,13 @@ and permutes, as `scale * ((word >> offset) & 1)`).
 
 `rewrite_activations` (`Rewrites::Activations`, the solver's default; `Disabled` for a Lean
 claim) applies the first matching local rewrite to each reachable node, children first,
-copying the arena only on a match: PyTorch's tanh GELU into `Gelu`, Hardtanh, LeakyReLU,
-Softshrink and ELU/CELU/SELU selects into their `max`/`min` forms, LLVM's denormal guard of
-`exp` and CUDA's accurate `expf` into `exp`, and libdevice's `tanhf`, `erff` and `logf` and
-Abramowitz and Stegun's `erf` polynomials into the functions they approximate, one module
-per pattern over the matchers of `patterns.rs`. `volta_pipeline` applies it to both sides of
+copying the arena only on a match: PyTorch's tanh GELU into `Gelu`, Hardtanh, LeakyReLU (also
+CK's `x * (x > 0 ? 1 : slope)`), Softshrink and ELU/CELU/SELU selects into their `max`/`min`
+forms, LLVM's denormal guards of `exp` and `log` into the functions they guard, CUDA's accurate
+`expf` into `exp`, and libdevice's `tanhf`, `erff` and `logf`, OCML's `tanhf`, `erff` and
+`expm1f` and Abramowitz and Stegun's `erf` polynomials into the functions they approximate,
+each recognized by its float32 coefficients, one module per pattern over the matchers of
+`patterns.rs` (`polynomial` reads a polynomial through any association of its fmas). `volta_pipeline` applies it to both sides of
 the canonical solver's equivalence check.
 
 `tests/reading_tests.rs` checks the select readings over the full arena; `encoding.rs`'s unit
