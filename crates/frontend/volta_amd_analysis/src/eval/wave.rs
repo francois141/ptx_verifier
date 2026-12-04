@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use id_collections::id_type;
+use volta_expr::arithmetic::reading::encoding::{self, FloatFormat};
 use volta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Type, Width};
 use volta_graph::AsyncOpId;
 
@@ -662,45 +663,7 @@ impl<T: Copy> RegValue<T> {
     }
 }
 
-/// Whether two expressions are the same value: one node, or equal constants, input elements
-/// or parameters, which separate executions create as separate nodes, or one commutative
-/// operation of the same values in either order (two lanes combining a swapped pair).
-pub(super) fn same_value(arena: &ExprArena, a: ExprId, b: ExprId) -> bool {
-    same_value_within(arena, a, b, COMMUTED_DEPTH)
-}
-
-/// How many commutative operations deep `same_value` looks for swapped operands.
-const COMMUTED_DEPTH: u32 = 4;
-
-fn same_value_within(arena: &ExprArena, a: ExprId, b: ExprId, depth: u32) -> bool {
-    let (a, b) = (arena.value(a), arena.value(b));
-    if a == b {
-        return true;
-    }
-    let (a_ty, b_ty) = (arena.ty(a), arena.ty(b));
-    let (a, b) = (arena.node(a), arena.node(b));
-    let atom = matches!(
-        a,
-        ExprNode::IntConst(_)
-            | ExprNode::RealConst(_)
-            | ExprNode::BoolConst(_)
-            | ExprNode::InputElement { .. }
-            | ExprNode::ParamSymbol(_)
-    );
-    if atom {
-        return a == b;
-    }
-    let operands = match (a, b) {
-        (ExprNode::Add(x, y), ExprNode::Add(u, v))
-        | (ExprNode::Mul(x, y), ExprNode::Mul(u, v))
-        | (ExprNode::Max(x, y), ExprNode::Max(u, v))
-        | (ExprNode::Min(x, y), ExprNode::Min(u, v)) => [*x, *y, *u, *v],
-        _ => return false,
-    };
-    let [x, y, u, v] = operands;
-    let same = |p, q| same_value_within(arena, p, q, depth - 1);
-    depth > 0 && a_ty == b_ty && ((same(x, u) && same(y, v)) || (same(x, v) && same(y, u)))
-}
+pub(super) use volta_expr::arithmetic::reading::same_value;
 
 pub(super) fn same_word(arena: &ExprArena, a: Word, b: Word) -> bool {
     match (a, b) {
@@ -1509,7 +1472,7 @@ pub(super) fn apply_modifiers(
 
 /// The f32 that `bits` encode, as an exact real; `None` for a NaN.
 pub(super) fn f32_from_bits(arena: &mut ExprArena, bits: u32) -> Option<ExprId> {
-    arena.float_from_f64(f64::from(f32::from_bits(bits))).ok()
+    encoding::constant(arena, FloatFormat::F32, u64::from(bits))
 }
 
 /// `select(condition, new, old)` of a vector register's value; an unwritten old value stays

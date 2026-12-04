@@ -8,7 +8,7 @@ use volta_equivalence::check::{
 };
 use volta_equivalence::numeric::verify_verdict;
 use volta_expr::SymbolicOutputs;
-use volta_expr::rewrite::{self, Rewrites};
+use volta_expr::arithmetic::rewrite::{self, Rewrites};
 
 /// An output element: its array and index.
 pub type Element = (String, u64);

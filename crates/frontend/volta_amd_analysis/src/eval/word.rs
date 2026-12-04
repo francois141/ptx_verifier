@@ -1,5 +1,6 @@
 //! The value of a 32-bit word as registers and memory hold it.
 
+use volta_expr::arithmetic::reading::encoding::{self, FloatFormat};
 use volta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Real, Type, Width};
 use volta_graph::StoredValue;
 
@@ -51,10 +52,9 @@ pub(crate) fn is_zero_half(arena: &ExprArena, half: ExprId) -> bool {
     matches!(arena.value_node(half), ExprNode::RealConst(real) if *real == Real::zero())
 }
 
-/// The real a bf16 bit pattern encodes, the f32 with those upper bits; `None` for a NaN.
+/// The real a bf16 bit pattern encodes; `None` for a NaN.
 pub(crate) fn bf16_from_bits(arena: &mut ExprArena, bits: u16) -> Option<ExprId> {
-    let value = f32::from_bits(u32::from(bits) << 16);
-    arena.float_from_f64(f64::from(value)).ok()
+    encoding::constant(arena, FloatFormat::Bf16, u64::from(bits))
 }
 
 /// A bf16's exponent field, all ones only for an infinity or a NaN.
