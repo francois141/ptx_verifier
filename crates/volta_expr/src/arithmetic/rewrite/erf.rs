@@ -1,7 +1,8 @@
-//! Two approximations of `erf(z)` into the `erf` they approximate, each recognized by its
+//! Three approximations of `erf(z)` into the `erf` they approximate, each recognized by its
 //! float32 coefficients: libdevice's `erff` (two degree-6 polynomials split at `|z| = 1.003`,
-//! the upper one under `1 - 2^p`) and Abramowitz and Stegun's 7.1.26 (`1 - t P(t) e^{-z^2}`,
-//! `t = 1 / (1 + p|z|)`). `z` scaled by `1/sqrt 2` in float32 is read as scaled by its f64.
+//! the upper one under `1 - 2^p`), OCML's `erff` (split at `|z| = 1`, the upper one under
+//! `1 - e^p`) and Abramowitz and Stegun's 7.1.26 (`1 - t P(t) e^{-z^2}`, `t = 1 / (1 + p|z|)`).
+//! `z` scaled by `1/sqrt 2` in float32 is read as scaled by its f64.
 
 use rug::Rational;
 use volta_common::commutative::either;
@@ -31,6 +32,25 @@ const LOWER: [(i64, u32); 7] = [
     (8615379, 26),
 ];
 const SPLIT: (i64, u32) = (4206719, 22);
+
+/// OCML's `erff` coefficients, highest degree first: below 1 in `z^2`, above it in `|z|`.
+const OCML_LOWER: [(i64, u32); 6] = [
+    (-9651681, 34),
+    (2638085, 29),
+    (-1792311, 26),
+    (7569887, 26),
+    (-788787, 21),
+    (538461, 22),
+];
+const OCML_UPPER: [(i64, u32); 7] = [
+    (9345195, 39),
+    (-1626409, 32),
+    (16569193, 32),
+    (-6491225, 28),
+    (3579193, 25),
+    (10652413, 24),
+    (1079525, 23),
+];
 
 /// Abramowitz and Stegun's 7.1.26: `p` and `a5` to `a1`.
 const AS_P: f64 = 0.327_591_1;
@@ -137,6 +157,43 @@ pub(super) fn libdevice_erf(arena: &ExprArena, id: ExprId) -> Option<Erf> {
         && branch(true, upper_t, &UPPER)
         && branch(false, lower_t, &LOWER);
     matches.then_some(Erf { z })
+}
+
+/// `copysign(|z| < 1 ? |z| + |z| P(z^2) : 1 - e^{-(|z| + |z| Q(|z|))}, z)`.
+pub(super) fn ocml_erf(arena: &ExprArena, id: ExprId) -> Option<Erf> {
+    let m = Matcher::new(arena);
+    let (z, magnitude) = m.copysign(id)?;
+    let split = m.split(magnitude)?;
+    if !(split.threshold == 1 && m.abs(split.x).is_some_and(|y| m.same(y, z))) {
+        return None;
+    }
+    let ExprNode::Sub(one, power) = *m.node(split.above) else {
+        return None;
+    };
+    let ExprNode::Exp(exponent) = *m.node(power) else {
+        return None;
+    };
+    let t = split.x;
+    let lower = odd_series(&OCML_LOWER, true);
+    let upper: Vec<Rational> = odd_series(&OCML_UPPER, false)
+        .into_iter()
+        .map(|c| -c)
+        .collect();
+    let matches = m.is(one, 1)
+        && m.polynomial(exponent, t, None) == Some(upper)
+        && m.polynomial(split.below, t, Some(z)) == Some(lower);
+    matches.then_some(Erf { z })
+}
+
+/// `t + t P(t^2)` when `squared`, else `t + t P(t)`, lowest degree first.
+fn odd_series(coefficients: &[(i64, u32)], squared: bool) -> Vec<Rational> {
+    let step = if squared { 2 } else { 1 };
+    let mut series = vec![Rational::new(); 2 + step * (coefficients.len() - 1)];
+    series[1] += 1;
+    for (i, c) in floats(coefficients).into_iter().rev().enumerate() {
+        series[1 + step * i] += c;
+    }
+    series
 }
 
 /// `z >= 0 ? m : -m` for `m = 1 - e^{-|z|^2} * t P(t)`, `t = 1 / (1 + p|z|)`.

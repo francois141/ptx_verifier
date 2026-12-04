@@ -187,9 +187,9 @@ reals). Three stages, each knowing only what is available to it:
 - `rewrite/` runs over the simplified graph on both sides of an equivalence check
   (`rewrite_activations`, `Rewrites::{Activations, Disabled}`; never on a Lean claim): PyTorch's
   tanh GELU into `Gelu`, Hardtanh/LeakyReLU/Softshrink/ELU selects into `max`/`min` forms,
-  LLVM's denormal `exp` guard and CUDA's accurate `expf` into `exp`, libdevice's
-  `tanhf`/`erff`/`logf` and A&S `erf` polynomials into their functions, one module per pattern
-  over `patterns.rs`'s matchers.
+  LLVM's denormal `exp` and `log` guards into `exp` and `log`, CUDA's accurate `expf` into
+  `exp`, libdevice's `tanhf`/`erff`/`logf`, OCML's `tanhf`/`erff`/`expm1f` and A&S `erf`
+  polynomials into their functions, one module per pattern over `patterns.rs`'s matchers.
 
 ### Simplified expressions (`symbolic_simplified/`)
 
