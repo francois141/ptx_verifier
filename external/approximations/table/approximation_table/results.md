@@ -7,7 +7,7 @@ Written by `approximation_table.py`. **With pass**: `volta.solve` with the trans
 | Elementwise Triton | tanh | 0.0019 | 7.29e-08 | 9e-8 | 37 | 826 | 133 (3) | 996 | 519,954x | 3.12 | 3.12 |
 | Elementwise Triton | softplus | 0.0022 | 9.33e-07 | 2e-6 (\|x\| <= 88) | 37 | 554 | 253 (4) | 844 | 390,175x | 1.95 | 1.95 |
 | Elementwise Triton | gelu_erf_as | 0.0017 | 2.12e-07 | 3e-7 | 13 | 2384 | 4439 (18) | 6836 | 4,009,583x | 8.91 | 8.91 |
-| Elementwise Triton | gelu_erf | 0.0027 | 6.61e-09 | - | - | - | - | - | - | - | - |
+| Elementwise Triton | gelu_erf | 0.0027 | 6.61e-09 | 1e-5 | 148 | 2934 | 741 (4) | 3823 | 1,419,836x | 11.73 | 11.73 + n/a |
 | GEMM + activation | CUTLASS GELU (tanh) | 12.4 | 6.15e-09 | 8e-9 | 40 | 872 | 133 (3) | 1045 | 84.4x | 3.51 | 3.51 |
 | GEMM + activation | AMD sigmoid | 9.72 | 2.99e-09 | 4e-9 | 226 | 632 | 587 (2) | 1444 | 149x | 2.32 | 2.32 |
 | GEMM + activation | OpenCL SiLU | 11.5 | 5.86e-09 | 8e-9 | 43 | 591 | 518 (1) | 1152 | 99.9x | 2.11 | 2.11 |
@@ -20,6 +20,10 @@ Written by `approximation_table.py`. **With pass**: `volta.solve` with the trans
 | tanh | 9e-8 | yes | 37 | 826 | 133 (3) | 996 | 16 | 3.12 |  |
 | softplus | 2e-6 | yes | 37 | 554 | 253 (4) | 844 | 18 | 1.95 |  |
 | gelu_erf_as | 3e-7 | yes | 13 | 2384 | 4439 (18) | 6836 | 62 | 8.91 |  |
+| gelu_erf | 8e-9 | stopped | | | | | | n/a | Lean proof failed: Lean prover: Claude Code exited (exit status: 143) without a result: |
+| gelu_erf | 1e-7 | stopped | | | | | | n/a | Lean proof failed: Lean prover: Claude Code exited (exit status: 143) without a result: |
+| gelu_erf | 1e-6 | stopped | | | | | | n/a | Lean proof failed: Lean prover: Claude Code exited (exit status: 143) without a result: |
+| gelu_erf | 1e-5 | yes | 148 | 2934 | 741 (4) | 3823 | 39 | 11.73 |  |
 | CUTLASS GELU (tanh) | 8e-9 | yes | 40 | 872 | 133 (3) | 1045 | 15 | 3.51 |  |
 | AMD sigmoid | 4e-9 | yes | 226 | 632 | 587 (2) | 1444 | 10 | 2.32 |  |
 | OpenCL SiLU | 8e-9 | yes | 43 | 591 | 518 (1) | 1152 | 6 | 2.11 |  |
