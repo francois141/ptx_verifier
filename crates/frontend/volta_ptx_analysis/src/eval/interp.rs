@@ -17,7 +17,7 @@ use crate::eval::cluster_launch_control::ObservedDecline;
 use crate::eval::cp_async::PendingCopy;
 use crate::eval::declarations::graph_builder;
 use crate::eval::error::{EvalError, EvalResult};
-use crate::eval::float_bits::{self, decode_packed_bits};
+use crate::eval::float_bits;
 use crate::eval::mbarrier::MbarrierTable;
 use crate::eval::memory::{GranuleKind, MemAccessError, Memory};
 use crate::eval::param_space::{ParamBinding, param_tensor_maps, struct_bytes};
@@ -37,6 +37,7 @@ use crate::ir::{
     Operand, TensormapFence,
 };
 use volta_common::logging::{info, warn};
+use volta_expr::arithmetic::reading::{lut, select};
 use volta_expr::symbolic_full::{
     ExprArena, ExprId, ExprNode, PrmtSelector, Real, StringId, Type, Width,
 };
@@ -1063,7 +1064,7 @@ impl<'p> Interpreter<'p> {
                 src_c,
                 lut,
             } => {
-                let lut = self.concrete_operand(t, pc, lut, "lop3 LUT")? as u32;
+                let lut = self.concrete_operand(t, pc, lut, "lop3 LUT")? as u8;
                 let sources = [
                     self.scalar_operand(t, pc, src_a)?,
                     self.scalar_operand(t, pc, src_b)?,
@@ -1082,9 +1083,10 @@ impl<'p> Interpreter<'p> {
                     }
                 }
                 let symbolic = &symbolic[..symbolic_len];
-                let value = match self.lop3_signed_ones(lut, sources, words, symbolic) {
-                    Some(pair) => pair,
-                    None => Value::Scalar(self.lop3_expand(lut, sources, words, symbolic)),
+                let arena = &mut self.arena;
+                let value = match lut::signed_ones(arena, lut, sources, words, symbolic) {
+                    Some([lo, hi]) => Value::Pair(lo, hi),
+                    None => Value::Scalar(lut::expand(arena, lut, sources, words, symbolic)),
                 };
                 self.write_reg(t, *dst, value);
             }
@@ -1349,7 +1351,14 @@ impl<'p> Interpreter<'p> {
                     // (see [`Self::canon_operand`]).
                     let a = self.canon_operand(pc, *ty, a)?;
                     let b = self.canon_operand(pc, *ty, b)?;
-                    Value::Scalar(self.arena.select(expr_type(*ty), cond, a, b))
+                    let read = select::equal_arms(&self.arena, cond, a, b).or_else(|| {
+                        ty.is_float()
+                            .then(|| select::real_arms(&mut self.arena, expr_type(*ty), cond, a, b))
+                            .flatten()
+                    });
+                    Value::Scalar(
+                        read.unwrap_or_else(|| self.arena.select(expr_type(*ty), cond, a, b)),
+                    )
                 };
                 self.write_reg(t, *dst, value);
             }
@@ -1488,19 +1497,11 @@ impl<'p> Interpreter<'p> {
                     // literal): decode each byte's `.e4m3` encoding.
                     Value::Scalar(e) if self.arena.as_i64(e).is_some() => {
                         let raw = self.arena.as_i64(e).unwrap() as u64;
-                        let lo_byte = (raw & 0xFF) as u8;
-                        let hi_byte = ((raw >> 8) & 0xFF) as u8;
-                        let lo = self.decode_fp8_byte(
+                        let (lo, hi) = float_bits::decode_pair_bits(
+                            &mut self.arena,
                             pc,
-                            "cvt.e4m3x2",
-                            lo_byte,
-                            float_bits::decode_e4m3_byte,
-                        )?;
-                        let hi = self.decode_fp8_byte(
-                            pc,
-                            "cvt.e4m3x2",
-                            hi_byte,
-                            float_bits::decode_e4m3_byte,
+                            raw & 0xFFFF,
+                            ScalarType::E4m3,
                         )?;
                         Value::Pair(
                             self.apply_clamp(clamp, ScalarType::F16, lo),
@@ -2451,26 +2452,7 @@ impl<'p> Interpreter<'p> {
                     pc,
                     what: "symbolic scalar used as a packed pair",
                 })? as u64;
-                let (lo_v, hi_v) =
-                    decode_packed_bits(bits, lane_ty).ok_or_else(|| EvalError::Unsupported {
-                        pc,
-                        what: "NaN half in a packed-pair bit pattern".to_string(),
-                    })?;
-                let lo = self
-                    .arena
-                    .float_from_f64(lo_v)
-                    .map_err(|e| EvalError::Unsupported {
-                        pc,
-                        what: format!("packed-pair lane constant: {}", e),
-                    })?;
-                let hi = self
-                    .arena
-                    .float_from_f64(hi_v)
-                    .map_err(|e| EvalError::Unsupported {
-                        pc,
-                        what: format!("packed-pair lane constant: {}", e),
-                    })?;
-                Ok((lo, hi))
+                float_bits::decode_pair_bits(&mut self.arena, pc, bits, lane_ty)
             }
             Value::Quad(..) => Err(EvalError::ValueKindMismatch {
                 thread: t,

@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 
 use volta_equivalence::EquivCheckOptions;
 use volta_expr::SymbolicOutputs;
-use volta_expr::rewrite::Rewrites;
+use volta_expr::arithmetic::rewrite::Rewrites;
 use volta_graph_check::GraphConclusion;
 use volta_pipeline::{GraphEvidence, Isa, KernelRun, Solver, Solvers, Spec};
 use volta_ptx_analysis::AnalysisConfig;

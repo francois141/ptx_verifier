@@ -5,7 +5,7 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
-use volta_expr::rewrite::Rewrites;
+use volta_expr::arithmetic::rewrite::Rewrites;
 use volta_expr::{ExprId, SymbolicOutputs};
 
 use crate::equiv::{DEFAULT_RECYCLE_TERMS, EquivError, EquivSession};

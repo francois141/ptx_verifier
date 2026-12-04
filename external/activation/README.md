@@ -9,7 +9,7 @@ a header-free `<kernel>.cu` compiled to `<kernel>.ptx`. Every case is a launch f
 
 A kernel compiles these activations to selects, which the canonical solver cannot match with a
 spec's `max` and `min`. One rewrite per activation in
-`crates/volta_expr/src/symbolic_simplified/rewrite/` turns the kernel's selects into its spec's
+`crates/volta_expr/src/arithmetic/rewrite/` turns the kernel's selects into its spec's
 form first. Constants that are not exact in float32 (LeakyReLU's 0.01, PyTorch's `one_sixth`,
 SELU's `scale` and PyTorch's f32 product `alpha * scale`) appear in the launch files and specs
 as their exact f32 values.

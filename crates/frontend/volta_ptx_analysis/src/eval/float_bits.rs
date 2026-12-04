@@ -1,12 +1,13 @@
-//! Decoding of concrete float bit patterns: a concrete `IntConst` consumed at
-//! float/fp8 type is a raw `.bN` bit pattern, not a real. NaN encodings are
-//! rejected; every finite value here is dyadic, so f64 decoding is exact.
+//! Concrete bit patterns read at PTX's float types: each type names a format of
+//! `volta_expr::arithmetic::reading::encoding`, which decodes the bits; a NaN encoding is a
+//! loud error here, with the instruction it reached.
 
 use crate::frontend::ast::ScalarType;
 
 use crate::eval::error::{EvalError, EvalResult};
 use crate::ir::InstrId;
-pub use volta_common::float_bits::decode_e4m3_byte;
+use crate::ir::types::ScalarTypeExt;
+use volta_expr::arithmetic::reading::encoding;
 use volta_expr::symbolic_full::{ExprArena, ExprId};
 
 /// Read `e` at float/fp8 type `ty`: a concrete `IntConst` decodes at `ty`'s
@@ -18,99 +19,43 @@ pub fn decode_float_bits(
     ty: ScalarType,
     e: ExprId,
 ) -> EvalResult<ExprId> {
-    let Some(bits) = arena.as_int_const(e) else {
+    let Some(format) = ty.float_format() else {
         return Ok(e);
     };
-    let finite_f64 = |v: f64| (!v.is_nan()).then_some(v);
-    let decoded = match ty {
-        ScalarType::F16 => f16_bits_to_f64(bits as u16),
-        ScalarType::Bf16 => bf16_bits_to_f64(bits as u16),
-        ScalarType::F32 | ScalarType::Tf32 => finite_f64(f32::from_bits(bits as u32) as f64),
-        ScalarType::F64 => finite_f64(f64::from_bits(bits as u64)),
-        ScalarType::E4m3 => decode_e4m3_byte(bits as u8),
-        ScalarType::E5m2 => decode_e5m2_byte(bits as u8),
-        _ => return Ok(e),
-    };
-    let value = decoded.ok_or_else(|| EvalError::Unsupported {
+    encoding::read(arena, format, e).map_err(|nan| EvalError::Unsupported {
         pc,
-        what: format!(
-            "{ty:?} operand bit pattern {bits:#x} encodes NaN, which Volta's \
-             real-valued model cannot represent"
-        ),
-    })?;
-    arena
-        .float_from_f64(value)
-        .map_err(|e| EvalError::Unsupported {
-            pc,
-            what: format!("{ty:?} operand bit pattern {bits:#x}: {e}"),
-        })
-}
-
-/// Decode a raw 16-bit IEEE 754 binary16 (`f16`) bit pattern to its real
-/// value. `None` for NaN; +/-infinity is `Some`.
-pub fn f16_bits_to_f64(bits: u16) -> Option<f64> {
-    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exp = ((bits >> 10) & 0x1F) as i32;
-    let mantissa = (bits & 0x3FF) as f64;
-    Some(match exp {
-        0 if mantissa == 0.0 => sign * 0.0,
-        // Subnormal: 2^-14 * (mantissa / 1024) = mantissa * 2^-24.
-        0 => sign * mantissa * 2f64.powi(-24),
-        0x1F if mantissa == 0.0 => sign * f64::INFINITY,
-        0x1F => return None,
-        _ => sign * (1.0 + mantissa / 1024.0) * 2f64.powi(exp - 15),
+        what: format!("{ty:?} operand {nan}"),
     })
 }
 
-/// Decode a raw `bf16` pattern: it is exactly an `f32`'s high 16 bits, so
-/// this is a bit-shift into `f32`. `None` for NaN, matching
-/// [`f16_bits_to_f64`].
-pub fn bf16_bits_to_f64(bits: u16) -> Option<f64> {
-    let v = f32::from_bits((bits as u32) << 16) as f64;
-    if v.is_nan() { None } else { Some(v) }
-}
-
-/// Decode one `.e5m2` byte (bias 15, IEEE-754-shaped with `±inf`), or `None`
-/// for NaN.
-pub fn decode_e5m2_byte(byte: u8) -> Option<f64> {
-    let sign = if byte & 0x80 != 0 { -1.0 } else { 1.0 };
-    let exponent = ((byte >> 2) & 0x1F) as i32;
-    let mantissa = (byte & 0x3) as f64;
-    let magnitude = match exponent {
-        0 => mantissa * 2f64.powi(-16),
-        0x1F if mantissa == 0.0 => f64::INFINITY,
-        0x1F => return None,
-        _ => (1.0 + mantissa / 4.0) * 2f64.powi(exponent - 15),
+/// The two lanes of `lane_ty` a packed pattern `bits` holds, the low lane first (`Value::Pair`
+/// order): `F16`/`Bf16` lanes of a 32-bit pattern, `F32` of a 64-bit one, `E4m3` of a 16-bit
+/// one. A NaN lane is a loud error.
+pub fn decode_pair_bits(
+    arena: &mut ExprArena,
+    pc: InstrId,
+    bits: u64,
+    lane_ty: ScalarType,
+) -> EvalResult<(ExprId, ExprId)> {
+    let format = lane_ty
+        .float_format()
+        .unwrap_or_else(|| panic!("decode_pair_bits at non-float lane type {lane_ty:?}"));
+    let (lo, hi) = encoding::decode_pair(bits, format).ok_or_else(|| EvalError::Unsupported {
+        pc,
+        what: format!(
+            "{lane_ty:?} pair bit pattern {bits:#x} has a NaN lane, which Volta's real-valued \
+             model cannot represent"
+        ),
+    })?;
+    let constant = |arena: &mut ExprArena, value: f64| {
+        arena
+            .float_from_f64(value)
+            .expect("a decoded lane is not a NaN")
     };
-    Some(sign * magnitude)
-}
-
-/// Split a packed-pair pattern into `(lo, hi)` lane values (`Value::Pair`
-/// order) per `lane_ty`: `F16`/`Bf16` for 32-bit pairs, `F32` for 64-bit
-/// ones. `None` if either lane is NaN.
-pub fn decode_packed_bits(bits: u64, lane_ty: ScalarType) -> Option<(f64, f64)> {
-    if lane_ty == ScalarType::F32 {
-        // A 64-bit `f32x2` pattern: two IEEE singles, low lane first.
-        let lo = f32::from_bits(bits as u32);
-        let hi = f32::from_bits((bits >> 32) as u32);
-        if lo.is_nan() || hi.is_nan() {
-            return None;
-        }
-        return Some((lo as f64, hi as f64));
-    }
-    let lo_bits = (bits & 0xFFFF) as u16;
-    let hi_bits = ((bits >> 16) & 0xFFFF) as u16;
-    let decode = match lane_ty {
-        ScalarType::F16 => f16_bits_to_f64,
-        ScalarType::Bf16 => bf16_bits_to_f64,
-        _ => unreachable!("decode_packed_bits only called for f16x2/bf16x2/f32x2 lanes"),
-    };
-    Some((decode(lo_bits)?, decode(hi_bits)?))
+    Ok((constant(arena, lo), constant(arena, hi)))
 }
 
 #[cfg(test)]
-// Binary literals are grouped by (sign, exponent, mantissa) fields.
-#[allow(clippy::unusual_byte_groupings)]
 mod tests {
     use super::*;
 
@@ -143,14 +88,8 @@ mod tests {
         assert_eq!(decode(ScalarType::Bf16, 0x3F80).unwrap(), "1");
         assert_eq!(decode(ScalarType::E4m3, 0x38).unwrap(), "1");
         assert_eq!(decode(ScalarType::E5m2, 0x3C).unwrap(), "1");
-    }
-
-    #[test]
-    fn test_decode_float_bits_sign_and_infinity() {
         assert_eq!(decode(ScalarType::F32, 0xC0A0_0000).unwrap(), "-5");
-        assert_eq!(decode(ScalarType::F32, 0x7F80_0000).unwrap(), "inf");
         assert_eq!(decode(ScalarType::F16, 0xFC00).unwrap(), "-inf");
-        assert_eq!(decode(ScalarType::F32, 0).unwrap(), "0");
     }
 
     #[test]
@@ -185,108 +124,17 @@ mod tests {
     }
 
     #[test]
-    fn test_f16_bits_to_f64() {
-        assert_eq!(f16_bits_to_f64(0x3C00), Some(1.0));
-        assert_eq!(f16_bits_to_f64(0xC000), Some(-2.0));
-        assert_eq!(f16_bits_to_f64(0x7BFF), Some(65504.0));
-        assert_eq!(f16_bits_to_f64(0x0001), Some(2f64.powi(-24)));
-        assert_eq!(f16_bits_to_f64(0x8000), Some(-0.0));
-        assert_eq!(f16_bits_to_f64(0x7C00), Some(f64::INFINITY));
-        assert_eq!(f16_bits_to_f64(0x7C01), None);
-    }
-
-    #[test]
-    fn test_bf16_bits_to_f64() {
-        assert_eq!(bf16_bits_to_f64(0x3F80), Some(1.0));
-        assert_eq!(bf16_bits_to_f64(0xC0A0), Some(-5.0));
-        assert_eq!(bf16_bits_to_f64(0x7F80), Some(f64::INFINITY));
-        assert_eq!(bf16_bits_to_f64(0x7FC0), None);
-    }
-
-    #[test]
-    fn test_decode_packed_bits_low_lane_first() {
-        assert_eq!(
-            decode_packed_bits(0x4000_3C00, ScalarType::F16),
-            Some((1.0, 2.0))
-        );
-        assert_eq!(
-            decode_packed_bits(0x4000_3F80, ScalarType::Bf16),
-            Some((1.0, 2.0))
-        );
-        assert_eq!(
-            decode_packed_bits(0x4000_0000_3F80_0000, ScalarType::F32),
-            Some((1.0, 2.0))
-        );
-        assert_eq!(decode_packed_bits(0x7E00_3C00, ScalarType::F16), None);
-        assert_eq!(
-            decode_packed_bits(0x3F80_0000_7FC0_0000, ScalarType::F32),
-            None
-        );
-    }
-
-    #[test]
-    fn test_decode_e5m2_zero() {
-        assert_eq!(decode_e5m2_byte(0x00), Some(0.0));
-        let negative_zero = decode_e5m2_byte(0x80).unwrap();
-        assert_eq!(negative_zero, 0.0);
-        assert!(negative_zero.is_sign_negative());
-    }
-
-    #[test]
-    fn test_decode_e5m2_one_point_zero() {
-        assert_eq!(decode_e5m2_byte(0b0_01111_00), Some(1.0));
-        assert_eq!(decode_e5m2_byte(0b1_01111_00), Some(-1.0));
-    }
-
-    #[test]
-    fn test_decode_e5m2_mantissa() {
-        assert_eq!(decode_e5m2_byte(0b0_10000_11), Some(3.5));
-    }
-
-    #[test]
-    fn test_decode_e5m2_max_finite_is_57344() {
-        assert_eq!(decode_e5m2_byte(0b0_11110_11), Some(57344.0));
-        assert_eq!(decode_e5m2_byte(0b1_11110_11), Some(-57344.0));
-    }
-
-    #[test]
-    fn test_decode_e5m2_min_subnormal() {
-        assert_eq!(decode_e5m2_byte(0b0_00000_01), Some(2f64.powi(-16)));
-        assert_eq!(decode_e5m2_byte(0b0_00000_11), Some(3.0 * 2f64.powi(-16)));
-    }
-
-    #[test]
-    fn test_decode_e5m2_min_normal() {
-        assert_eq!(decode_e5m2_byte(0b0_00001_00), Some(2f64.powi(-14)));
-    }
-
-    #[test]
-    fn test_decode_e5m2_infinity() {
-        assert_eq!(decode_e5m2_byte(0b0_11111_00), Some(f64::INFINITY));
-        assert_eq!(decode_e5m2_byte(0b1_11111_00), Some(f64::NEG_INFINITY));
-    }
-
-    #[test]
-    fn test_decode_e5m2_nan_bytes() {
-        for byte in [0x7d, 0x7e, 0x7f, 0xfd, 0xfe, 0xff] {
-            assert_eq!(decode_e5m2_byte(byte), None, "byte {byte:#04x}");
-        }
-    }
-
-    #[test]
-    fn test_decode_e5m2_matches_f16_upper_byte() {
-        for byte in 0..=u8::MAX {
-            let as_f16_bits = u16::from(byte) << 8;
-            let sign = if as_f16_bits & 0x8000 != 0 { -1.0 } else { 1.0 };
-            let exponent = ((as_f16_bits >> 10) & 0x1F) as i32;
-            let mantissa = f64::from(as_f16_bits & 0x3FF);
-            let expected = match exponent {
-                0 => Some(sign * mantissa * 2f64.powi(-24)),
-                0x1F if mantissa == 0.0 => Some(sign * f64::INFINITY),
-                0x1F => None,
-                _ => Some(sign * (1.0 + mantissa / 1024.0) * 2f64.powi(exponent - 15)),
-            };
-            assert_eq!(decode_e5m2_byte(byte), expected, "byte {byte:#04x}");
+    fn test_decode_pair_bits_low_lane_first() {
+        let mut arena = ExprArena::new();
+        let (lo, hi) = decode_pair_bits(&mut arena, pc(), 0x4000_3C00, ScalarType::F16).unwrap();
+        assert_eq!(arena.display_expr(lo), "1");
+        assert_eq!(arena.display_expr(hi), "2");
+        let (lo, hi) = decode_pair_bits(&mut arena, pc(), 0x4038, ScalarType::E4m3).unwrap();
+        assert_eq!(arena.display_expr(lo), "1");
+        assert_eq!(arena.display_expr(hi), "2");
+        match decode_pair_bits(&mut arena, pc(), 0x7E00_3C00, ScalarType::F16) {
+            Err(EvalError::Unsupported { what, .. }) => assert!(what.contains("NaN"), "{what}"),
+            other => panic!("expected a NaN rejection, got {other:?}"),
         }
     }
 }
