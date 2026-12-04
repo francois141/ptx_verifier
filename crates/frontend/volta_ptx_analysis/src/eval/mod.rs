@@ -11,7 +11,6 @@ mod cp_async;
 mod declarations;
 mod error;
 mod float_bits;
-mod float_fields;
 mod fragments;
 mod im2col;
 mod interp;

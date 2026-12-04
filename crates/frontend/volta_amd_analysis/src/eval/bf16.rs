@@ -3,7 +3,8 @@
 //! out as an f32, and SDWA's half-word sources. Each half stays the real it encodes; an
 //! instruction these do not cover is left to the ordinary evaluation.
 
-use volta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Type, Width};
+use volta_expr::arithmetic::reading::select;
+use volta_expr::symbolic_full::{ExprArena, ExprId, Type, Width};
 
 use crate::ir::{
     BinOp, HalfExtension, LaneMask, LoweredInstr, ModifiedSrc, SdwaOp, Src0, TernaryOp, UnaryOp,
@@ -583,15 +584,6 @@ fn select_half(arena: &mut ExprArena, condition: ExprId, a: ExprId, b: ExprId) -
     if same_value(arena, a, b) {
         return a;
     }
-    // `(x, y)` with `condition` meaning `x <= y` (or `x < y`).
-    let ordered = match *arena.node(condition) {
-        ExprNode::Le(x, y) | ExprNode::Lt(x, y) => Some((x, y)),
-        ExprNode::Ge(x, y) | ExprNode::Gt(x, y) => Some((y, x)),
-        _ => None,
-    };
-    match ordered {
-        Some((x, y)) if same_value(arena, b, y) && same_value(arena, a, x) => arena.max(BF16, a, b),
-        Some((x, y)) if same_value(arena, b, x) && same_value(arena, a, y) => arena.min(BF16, a, b),
-        _ => arena.select(BF16, condition, b, a),
-    }
+    select::ordered_arms(arena, BF16, condition, b, a)
+        .unwrap_or_else(|| arena.select(BF16, condition, b, a))
 }

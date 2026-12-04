@@ -20,7 +20,7 @@ pub(super) trait BitfieldPattern: Sized {
 }
 
 /// The standard form of the node `id`, when it is an instance of a known pattern.
-pub(super) fn standard_form(
+pub(crate) fn standard_form(
     arena: &full::ExprArena,
     id: full::ExprId,
     target: &mut simplified::ExprArena,

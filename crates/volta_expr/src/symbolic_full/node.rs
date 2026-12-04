@@ -206,6 +206,16 @@ pub enum Type {
     Pred,
 }
 
+impl Type {
+    /// The machine width of a typed value; `None` for a real or a predicate.
+    pub fn width(self) -> Option<Width> {
+        match self {
+            Type::Float(width) | Type::Int(_, width) | Type::Bits(width) => Some(width),
+            Type::Real | Type::Pred => None,
+        }
+    }
+}
+
 /// A handle to a node of a full [`ExprArena`].
 #[id_type(serde = true)]
 pub struct ExprId(pub u32);

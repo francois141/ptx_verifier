@@ -1,8 +1,10 @@
 //! Volta's expression language, in two forms: `symbolic_full`, every operation exactly as a
 //! frontend built it, and `symbolic_simplified` (also reachable as `symbolic`, with its `text`
-//! format), the constant-folded form the backends decide; `lower` takes one to the other.
+//! format), the constant-folded form the backends decide; `lower` takes one to the other, and
+//! `arithmetic` holds the compilers' idioms every frontend reads through, at each stage.
 //! `outputs` holds one run's output footprint in either form.
 
+pub mod arithmetic;
 pub mod lower;
 pub mod outputs;
 pub mod symbolic_full;

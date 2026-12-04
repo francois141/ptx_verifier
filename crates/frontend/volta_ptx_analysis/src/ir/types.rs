@@ -2,6 +2,7 @@
 //! compatibility checking.
 
 use crate::frontend::ast::ScalarType;
+use volta_expr::arithmetic::reading::encoding::FloatFormat;
 
 /// Register storage class (determines which register array a value lives in)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,6 +98,9 @@ pub trait ScalarTypeExt {
     fn widen(&self) -> Option<ScalarType>;
     fn is_packed_pair(&self) -> bool;
     fn packed_lane(&self) -> Option<ScalarType>;
+    /// The format a concrete bit pattern of this type decodes at; `None` for integer, bit,
+    /// predicate and packed types.
+    fn float_format(&self) -> Option<FloatFormat>;
 }
 
 impl ScalarTypeExt for ScalarType {
@@ -176,6 +180,18 @@ impl ScalarTypeExt for ScalarType {
             ScalarType::F32x2 => Some(ScalarType::F32),
             _ => None,
         }
+    }
+
+    fn float_format(&self) -> Option<FloatFormat> {
+        Some(match self {
+            ScalarType::F16 => FloatFormat::F16,
+            ScalarType::Bf16 => FloatFormat::Bf16,
+            ScalarType::F32 | ScalarType::Tf32 => FloatFormat::F32,
+            ScalarType::F64 => FloatFormat::F64,
+            ScalarType::E4m3 => FloatFormat::E4m3,
+            ScalarType::E5m2 => FloatFormat::E5m2,
+            _ => return None,
+        })
     }
 
     fn size_bytes(&self) -> usize {
