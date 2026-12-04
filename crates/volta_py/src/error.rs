@@ -95,10 +95,7 @@ pub fn graph_failure_to_py(failed: &[PropertySummary], deadlock: Option<&Deadloc
         }))
         .collect::<Vec<_>>()
         .join("; ");
-    if failed
-        .iter()
-        .any(|s| s.property == Property::MemoryConflict)
-    {
+    if failed.iter().any(|s| s.property == Property::Conflicts) {
         DataRaceError::new_err(message)
     } else if deadlock.is_some() {
         DeadlockError::new_err(message)

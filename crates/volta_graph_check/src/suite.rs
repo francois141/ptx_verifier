@@ -1,54 +1,32 @@
-//! The checks over one graph, in [`Property::ALL`]'s order, each receiving exactly the
-//! certificates of its prerequisites ([`Property::prerequisites`]); the suite adds no reasoning
-//! of its own beyond reading the trace generator's terminal state.
+//! The four stages over one graph, in [`Property::ALL`]'s order: separation and prefix
+//! completion over the execution order, then data races and the declared rules over the memory
+//! order of the separated objects. A refused object contributes no edge to either order, so
+//! every stage runs whatever an earlier one found.
 //!
-//! The trace generator, not a check, reports a deadlock (`¬Terminal(S) ∧ Enabled(S) = ∅`) or
-//! an abort on invalid or unsupported behavior (§1.2): a stuck trace is a diagnostic, an
-//! aborted one inconclusive, and the checks still run on the partial graph either way.
-
-use std::time::Instant;
+//! The trace generator, not a stage, reports a deadlock or an abort: a stuck trace is a
+//! diagnostic, an aborted one inconclusive, and the stages still run on the partial graph.
 
 use std::fmt;
+use std::time::Instant;
 
 use volta_common::logging::info;
 use volta_graph::{BlockedThread, EventGraph, EventId, Terminal};
 
-use crate::allocation_order::{
-    AllocationOrderResult, AllocationOrderViolation, check_allocation_order,
-};
-use crate::allocation_permit::{
-    AllocationPermitResult, AllocationPermitViolation, check_allocation_permit,
-};
-use crate::barrier_epoch::{
-    EpochResult, EpochViolation, check_mbarrier_epochs, check_named_barrier_epochs,
-};
-use crate::mbarrier_ordering::{
-    MbarrierOrderingResult, PhaseBalanceViolation, check_mbarrier_ordering,
-};
-use crate::mbarrier_release_order::{
-    ReleaseOrderResult, ReleaseOrderViolation, check_mbarrier_release_order,
-};
-use crate::memory_conflict::{MemoryConflict, MemoryConflictResult, check_memory_conflicts};
-use crate::proxy_order::{ProxyOrderResult, ProxyOrderViolation, check_proxy_order};
-use crate::relation::ValidatedGraph;
-use crate::resource_lifetime::{LifetimeResult, LifetimeViolation, check_resource_lifetimes};
+use crate::races::conflict::{Race, RaceResult, check_conflicts};
+use crate::races::rules::{RuleResult, RuleViolation, check_rules};
 use crate::result::{Property, PropertyResult, Unresolved, Verdict};
-use crate::tensor_order::{TensorConflict, TensorOrderResult, check_tensor_order};
+use crate::synchronization::order::{HappensBefore, Refused, Relation};
+use crate::synchronization::prefix::{PrefixResult, PrefixViolation, check_prefixes};
+use crate::synchronization::separation::{SeparationResult, Unseparated, separate};
 
-/// Every check's result for one graph, and how the trace ended.
+/// Every stage's result for one graph, and how the trace ended.
 #[derive(Debug, Clone)]
 pub struct GraphReport {
     pub terminal: Terminal,
-    pub named_barrier_epoch: EpochResult,
-    pub mbarrier_epoch: EpochResult,
-    pub mbarrier_ordering: MbarrierOrderingResult,
-    pub memory_conflict: MemoryConflictResult,
-    pub proxy_order: ProxyOrderResult,
-    pub tensor_order: TensorOrderResult,
-    pub resource_lifetime: LifetimeResult,
-    pub allocation_order: AllocationOrderResult,
-    pub allocation_permit: AllocationPermitResult,
-    pub mbarrier_release_order: ReleaseOrderResult,
+    pub separation: SeparationResult,
+    pub prefixes: PrefixResult,
+    pub conflicts: RaceResult,
+    pub rules: RuleResult,
 }
 
 /// The trace generator's deadlock: no thread can proceed.
@@ -60,9 +38,9 @@ pub struct Deadlock {
 /// The graph branch's conclusion for one kernel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphConclusion {
-    /// The trace completed and every check passed.
+    /// The trace completed and every stage passed.
     Verified,
-    /// Some check failed (those checks, with their witnesses), or the trace deadlocked.
+    /// Some stage failed (those stages, with their witnesses), or the trace deadlocked.
     Rejected {
         failed: Vec<PropertySummary>,
         deadlock: Option<Deadlock>,
@@ -71,7 +49,7 @@ pub enum GraphConclusion {
     Unknown { reasons: Vec<String> },
 }
 
-/// One check's outcome, without its typed payload.
+/// One stage's outcome, without its typed payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PropertySummary {
     pub property: Property,
@@ -96,93 +74,40 @@ impl fmt::Display for Finding {
     }
 }
 
-/// A check's violation type: the events its witness names.
+/// A stage's violation type: the events its witness names.
 trait Witness: fmt::Debug {
     fn events(&self) -> Vec<EventId>;
 }
 
-impl Witness for EpochViolation {
+impl Witness for Unseparated {
     fn events(&self) -> Vec<EventId> {
-        [
-            Some(self.synchronization),
-            self.predecessor,
-            Some(self.operation),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        match *self {
+            Unseparated::StartsEarly { operation, .. } => vec![operation],
+            Unseparated::WaitsLate { wait, .. } => vec![wait],
+        }
     }
 }
 
-impl Witness for PhaseBalanceViolation {
-    fn events(&self) -> Vec<EventId> {
-        Vec::new()
-    }
-}
-
-impl Witness for MemoryConflict {
-    fn events(&self) -> Vec<EventId> {
-        vec![self.earlier, self.later]
-    }
-}
-
-impl Witness for ProxyOrderViolation {
-    fn events(&self) -> Vec<EventId> {
-        vec![self.generic, self.asynchronous]
-    }
-}
-
-impl Witness for TensorConflict {
-    fn events(&self) -> Vec<EventId> {
-        vec![self.earlier, self.later]
-    }
-}
-
-impl Witness for LifetimeViolation {
+impl Witness for PrefixViolation {
     fn events(&self) -> Vec<EventId> {
         match self {
-            LifetimeViolation::DoubleFree { alloc, deallocs } => std::iter::once(*alloc)
-                .chain(deallocs.iter().copied())
-                .collect(),
-            LifetimeViolation::NeverDeallocated { alloc } => vec![*alloc],
-            LifetimeViolation::UnmatchedDeallocation { dealloc } => vec![*dealloc],
-            LifetimeViolation::Uncovered { effect, alloc } => {
-                std::iter::once(*effect).chain(*alloc).collect()
-            }
-            LifetimeViolation::UseNotBeforeDeallocation {
-                effect,
-                alloc,
-                dealloc,
-            } => vec![*alloc, *effect, *dealloc],
-            LifetimeViolation::AllocationNotBeforeUse { effect, alloc } => vec![*alloc, *effect],
+            PrefixViolation::Unbalanced { .. } => Vec::new(),
+            PrefixViolation::Premature {
+                applied, pending, ..
+            } => applied.iter().copied().chain(*pending).collect(),
         }
     }
 }
 
-impl Witness for AllocationOrderViolation {
+impl Witness for Race {
     fn events(&self) -> Vec<EventId> {
-        match *self {
-            AllocationOrderViolation::Unordered { earlier, later }
-            | AllocationOrderViolation::IncreasingColumnCount { earlier, later, .. } => {
-                vec![earlier, later]
-            }
-        }
+        vec![self.earlier, self.later]
     }
 }
 
-impl Witness for AllocationPermitViolation {
+impl Witness for RuleViolation {
     fn events(&self) -> Vec<EventId> {
-        vec![self.allocation, self.relinquish]
-    }
-}
-
-impl Witness for ReleaseOrderViolation {
-    fn events(&self) -> Vec<EventId> {
-        match *self {
-            ReleaseOrderViolation::LateStart { release, .. }
-            | ReleaseOrderViolation::SkippedPhase { release, .. } => vec![release],
-            ReleaseOrderViolation::Unordered { earlier, later } => vec![earlier, later],
-        }
+        std::iter::once(self.first).chain(self.second).collect()
     }
 }
 
@@ -233,26 +158,25 @@ fn render_unresolved(u: &Unresolved) -> String {
 impl GraphReport {
     pub fn summary(&self, property: Property) -> PropertySummary {
         match property {
-            Property::NamedBarrierEpoch => summarize(property, &self.named_barrier_epoch),
-            Property::MbarrierEpoch => summarize(property, &self.mbarrier_epoch),
-            Property::MbarrierOrdering => summarize(property, &self.mbarrier_ordering),
-            Property::MemoryConflict => summarize(property, &self.memory_conflict),
-            Property::ProxyOrder => summarize(property, &self.proxy_order),
-            Property::TensorOrder => summarize(property, &self.tensor_order),
-            Property::ResourceLifetime => summarize(property, &self.resource_lifetime),
-            Property::AllocationOrder => summarize(property, &self.allocation_order),
-            Property::AllocationPermit => summarize(property, &self.allocation_permit),
-            Property::MbarrierReleaseOrder => summarize(property, &self.mbarrier_release_order),
+            Property::Separation => summarize(property, &self.separation),
+            Property::Prefixes => summarize(property, &self.prefixes),
+            Property::Conflicts => summarize(property, &self.conflicts),
+            Property::Rules => summarize(property, &self.rules),
         }
     }
 
-    /// Every check's summary, in [`Property::ALL`]'s order.
+    /// Every stage's summary, in [`Property::ALL`]'s order.
     pub fn summaries(&self) -> Vec<PropertySummary> {
         Property::ALL.iter().map(|&p| self.summary(p)).collect()
     }
 
     pub fn verdict(&self, property: Property) -> Verdict {
-        self.summary(property).verdict
+        match property {
+            Property::Separation => self.separation.verdict(),
+            Property::Prefixes => self.prefixes.verdict(),
+            Property::Conflicts => self.conflicts.verdict(),
+            Property::Rules => self.rules.verdict(),
+        }
     }
 
     /// The trace generator's deadlock, if the trace is stuck with blocked threads.
@@ -308,7 +232,7 @@ impl GraphReport {
         }
     }
 
-    /// `Fail` if any check fails, else `Unknown` if any is unknown, else `Pass`. Says nothing
+    /// `Fail` if any stage fails, else `Unknown` if any is unknown, else `Pass`. Says nothing
     /// about the trace's end: see `conclusion`.
     pub fn verdict_overall(&self) -> Verdict {
         let verdicts: Vec<Verdict> = Property::ALL.iter().map(|&p| self.verdict(p)).collect();
@@ -322,31 +246,22 @@ impl GraphReport {
     }
 }
 
-/// A check whose prerequisites did not all pass.
-fn not_run<E, V>(property: Property) -> PropertyResult<E, V> {
-    let missing: Vec<&str> = property.prerequisites().iter().map(|p| p.name()).collect();
-    PropertyResult::Unknown(vec![Unresolved::global(format!(
-        "not checked: its prerequisites ({}) did not all pass",
-        missing.join(", ")
-    ))])
-}
-
-/// One check's progress log: announced when it starts, its verdict and duration when done.
-struct CheckLog {
+/// One stage's progress log: announced when it starts, its verdict and duration when done.
+struct StageLog {
     property: Property,
     start: Instant,
 }
 
-impl CheckLog {
+impl StageLog {
     fn start(property: Property) -> Self {
         info!(
-            "[graph] check {}/{}: {} ({})",
+            "[graph] stage {}/{}: {} ({})",
             Self::position(property),
             Property::ALL.len(),
             property.name(),
             property.algorithm()
         );
-        CheckLog {
+        StageLog {
             property,
             start: Instant::now(),
         }
@@ -354,7 +269,7 @@ impl CheckLog {
 
     fn finish<E, V>(self, result: &PropertyResult<E, V>) {
         info!(
-            "[graph] check {}/{}: {} in {:.3}s",
+            "[graph] stage {}/{}: {} in {:.3}s",
             Self::position(self.property),
             Property::ALL.len(),
             result.verdict().name(),
@@ -367,73 +282,33 @@ impl CheckLog {
     }
 }
 
-/// Run every check on `graph`.
+/// Run every stage on `graph`.
 pub fn check_graph(graph: &EventGraph) -> GraphReport {
-    let log = CheckLog::start(Property::NamedBarrierEpoch);
-    let (named_barrier_epoch, named) = check_named_barrier_epochs(graph);
-    log.finish(&named_barrier_epoch);
-    let log = CheckLog::start(Property::MbarrierEpoch);
-    let (mbarrier_epoch, mbarrier) = check_mbarrier_epochs(graph);
-    log.finish(&mbarrier_epoch);
-    let log = CheckLog::start(Property::MbarrierOrdering);
-    let (mbarrier_ordering, ordering) = check_mbarrier_ordering(graph);
-    log.finish(&mbarrier_ordering);
-    let validated = named
-        .zip(mbarrier)
-        .zip(ordering)
-        .map(|((named, mbarrier), ordering)| {
-            ValidatedGraph::from_certificates(named, mbarrier, ordering)
-        });
-    let log = CheckLog::start(Property::MemoryConflict);
-    let (memory_conflict, conflict_free) = match &validated {
-        Some(h) => check_memory_conflicts(h),
-        None => (not_run(Property::MemoryConflict), None),
+    let log = StageLog::start(Property::Separation);
+    let candidate = HappensBefore::extract(graph, Refused::default(), Relation::Execution);
+    let (separation, refused) = separate(&candidate);
+    log.finish(&separation);
+    let log = StageLog::start(Property::Prefixes);
+    let execution = if refused.0.is_empty() {
+        candidate
+    } else {
+        HappensBefore::extract(graph, refused.clone(), Relation::Execution)
     };
-    log.finish(&memory_conflict);
-    let log = CheckLog::start(Property::ProxyOrder);
-    let proxy_order = match (&validated, &conflict_free) {
-        (Some(h), Some(free)) => check_proxy_order(h, free),
-        _ => not_run(Property::ProxyOrder),
-    };
-    log.finish(&proxy_order);
-    let log = CheckLog::start(Property::TensorOrder);
-    let tensor_order = match &validated {
-        Some(d) => check_tensor_order(d),
-        None => not_run(Property::TensorOrder),
-    };
-    log.finish(&tensor_order);
-    let log = CheckLog::start(Property::ResourceLifetime);
-    let resource_lifetime = match &validated {
-        Some(h) => check_resource_lifetimes(h),
-        None => not_run(Property::ResourceLifetime),
-    };
-    log.finish(&resource_lifetime);
-    let log = CheckLog::start(Property::AllocationOrder);
-    let allocation_order = match &validated {
-        Some(h) => check_allocation_order(h),
-        None => not_run(Property::AllocationOrder),
-    };
-    log.finish(&allocation_order);
-    let log = CheckLog::start(Property::AllocationPermit);
-    let allocation_permit = match &validated {
-        Some(h) => check_allocation_permit(h),
-        None => not_run(Property::AllocationPermit),
-    };
-    log.finish(&allocation_permit);
-    let log = CheckLog::start(Property::MbarrierReleaseOrder);
-    let mbarrier_release_order = check_mbarrier_release_order(graph);
-    log.finish(&mbarrier_release_order);
+    let prefixes = check_prefixes(&execution);
+    log.finish(&prefixes);
+    drop(execution);
+    let memory = HappensBefore::extract(graph, refused, Relation::Memory);
+    let log = StageLog::start(Property::Conflicts);
+    let conflicts = check_conflicts(&memory);
+    log.finish(&conflicts);
+    let log = StageLog::start(Property::Rules);
+    let rules = check_rules(&memory);
+    log.finish(&rules);
     GraphReport {
         terminal: graph.terminal().clone(),
-        named_barrier_epoch,
-        mbarrier_epoch,
-        mbarrier_ordering,
-        memory_conflict,
-        proxy_order,
-        tensor_order,
-        resource_lifetime,
-        allocation_order,
-        allocation_permit,
-        mbarrier_release_order,
+        separation,
+        prefixes,
+        conflicts,
+        rules,
     }
 }

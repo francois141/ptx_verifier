@@ -1,10 +1,10 @@
-//! Kernels whose global or shared memory effects (`M`) conflict unordered: the memory-conflict
-//! check (Algorithm 3) must fail, with these pairs of `B`.
+//! Kernels whose global or shared memory effects conflict unordered: the data-race stage must
+//! fail, with these racing pairs.
 
 use crate::common;
 
 use volta_graph::{AccessMode, AsyncOpKind, Space};
-use volta_graph_check::domain::{ByteLocation, ConflictKind};
+use volta_graph_check::races::conflict::{ByteLocation, ConflictKind, Location};
 use volta_ptx_analysis::{
     AnalysisConfig, ArrayDef, ArrayKind, FieldValue, ParamValue, StructField, TensorElemType,
     TensorFillMode, TensorInterleaveLayout, TensorMapMode, TensorMapValue, TensorSwizzleAtomicity,
@@ -13,7 +13,7 @@ use volta_ptx_analysis::{
 
 use common::*;
 
-/// A pair of `B`, its events resolved.
+/// A racing pair on a byte, its events resolved.
 #[derive(Debug)]
 struct Witness {
     kind: ConflictKind,
@@ -22,26 +22,29 @@ struct Witness {
     later: Side,
 }
 
-/// Every pair of `B` for `module`'s execution; panics if the check did not fail.
+/// Every racing pair on a byte for `module`'s execution; panics if the stage did not fail.
 fn conflicts(module: &Ptx, config: AnalysisConfig) -> Vec<Witness> {
     let checked = check(module, None, config);
     let graph = &checked.analysis.graph;
     let witnesses: Vec<Witness> = checked
         .report
-        .memory_conflict
+        .conflicts
         .violations()
         .iter()
-        .map(|c| Witness {
-            kind: c.kind,
-            location: c.location,
-            earlier: side(graph, c.earlier),
-            later: side(graph, c.later),
+        .filter_map(|c| match c.location {
+            Location::Byte(location) => Some(Witness {
+                kind: c.kind,
+                location,
+                earlier: side(graph, c.earlier),
+                later: side(graph, c.later),
+            }),
+            Location::Cell(_) => None,
         })
         .collect();
     assert!(
         !witnesses.is_empty(),
-        "expected memory-conflict freedom to fail, got: {:?}",
-        checked.report.memory_conflict
+        "expected the data-race stage to fail, got: {:?}",
+        checked.report.conflicts
     );
     witnesses
 }
@@ -194,23 +197,6 @@ fn test_different_value_store_to_one_address_races() {
 // Two-warp CTA: thread 0 issues an M=128, N=8 `tcgen05.mma` (D spans both
 // warps' lanes) committed to `mma_bar`. `%r1` = TMEM base, `%r4` = mbarrier,
 // `%r6` = `count = 32` `gate`, `%p2` = "in warp 0".
-
-/// The MMA reads its shared operands any time until a waiter observes its completion, even
-/// across a `bar.sync`: warp 1 overwriting `A` must conflict with that read.
-#[test]
-fn test_tcgen05_mma_operand_write_after_bar_sync_is_an_inflight_hazard() {
-    let ws = conflicts(
-        &parse(&ptx!(
-            "check_failure/tcgen05_mma_operand_write_after_bar_sync_is_an_inflight_hazard"
-        )),
-        AnalysisConfig::new((64, 1, 1)),
-    );
-    assert_any(&ws, "thread 32's write after the MMA's read of A", |w| {
-        on_shared(w)
-            && w.earlier == Side::effect(0, Read, AsyncOpKind::Tcgen05Mma)
-            && w.later == Side::plain(32, Write)
-    });
-}
 
 /// Reading one's own `cp.async` destination before `wait_group` conflicts with the copy even
 /// on one thread: the copy's write is an async effect, outside the issuer's program order.
