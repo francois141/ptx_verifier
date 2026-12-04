@@ -190,10 +190,11 @@ def record_attempt(case: Case, attempt: dict) -> None:
     path.write_text(json.dumps(attempts + [attempt], indent=2) + "\n")
 
 
-def lean(case: Case, entry: dict, save, max_turns: int) -> None:
-    """Attempts from the tightest true tolerance upward until one is proved."""
+def lean(case: Case, entry: dict, save, max_turns: int, start: Fraction | None = None) -> None:
+    """Attempts from the tightest true tolerance (or `start`) upward until one is proved."""
     error = Decimal(entry["error"]["max"])
-    for tolerance in tolerances(error):
+    ladder = tolerances(error) if start is None else [start]
+    for tolerance in ladder:
         attempts = entry.setdefault("attempts", [])
         if any(a["tolerance"] == text(tolerance) for a in attempts):
             if any(a["tolerance"] == text(tolerance) and a["proved"] for a in attempts):
@@ -266,8 +267,10 @@ def write_markdown(results: dict) -> None:
         else:
             tried = ", ".join(scientific(Fraction(a["tolerance"])) for a in entry.get("attempts", []))
             cells = [f"not proved ({tried})" if tried else "-"] + ["-"] * 6
-        spent = sum(a.get("cost_usd") or 0 for a in entry.get("attempts", []))
-        cells.append(f"{spent:.2f}" if entry.get("attempts") else "-")
+        attempts = entry.get("attempts", [])
+        spent = sum(a.get("cost_usd") or 0 for a in attempts)
+        unknown = any(a.get("cost_usd") is None for a in attempts)
+        cells.append((f"{spent:.2f}" + (" + n/a" if unknown else "")) if attempts else "-")
         group = "Elementwise Triton" if case.group == "elementwise" else "GEMM + activation"
         lines.append(f"| {group} | {case.label} | {pass_cell} | {error_cell} | "
                      + " | ".join(cells) + " |")
@@ -278,8 +281,9 @@ def write_markdown(results: dict) -> None:
     for case in CASES:
         for a in results.get(case.key, {}).get("attempts", []):
             if "error" in a:
-                lines.append(f"| {case.label} | {scientific(Fraction(a['tolerance']))} | error "
-                             f"| | | | | | | {a['error'][:200].replace('|', '/')} |")
+                note = " ".join(a["error"].split())[:200].replace("|", "/")
+                lines.append(f"| {case.label} | {scientific(Fraction(a['tolerance']))} | stopped "
+                             f"| | | | | | n/a | {note} |")
                 continue
             cost = a.get("cost_usd")
             note = "" if a["proved"] else (a.get("summary") or "")[-300:]
@@ -310,6 +314,8 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=3, help="runs with the pass per kernel")
     parser.add_argument("--jobs", type=int, default=2, help="Lean proofs at once")
     parser.add_argument("--max-turns", type=int, default=150)
+    parser.add_argument("--epsilon", action="append", default=[], metavar="CASE=TOLERANCE",
+                        help="prove CASE at this tolerance only, such as gelu_erf=1/10000000")
     args = parser.parse_args()
     keys = {c.key for c in CASES}
     if set(args.cases) - keys:
@@ -349,7 +355,10 @@ def main() -> int:
 
     if not (args.no_lean or args.remeasure_pass):
         with ThreadPoolExecutor(max(1, args.jobs)) as pool:
-            futures = [pool.submit(lean, c, results[c.key], save, args.max_turns) for c in chosen]
+            starts = dict(item.split("=", 1) for item in args.epsilon)
+            futures = [pool.submit(lean, c, results[c.key], save, args.max_turns,
+                                   Fraction(starts[c.key]) if c.key in starts else None)
+                       for c in chosen]
         for future in futures:
             future.result()
     save()
