@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use id_collections::{IdVec, id_type};
-use volta_common::float_bits::F8Format;
+use volta_expr::arithmetic::reading::encoding::F8Format;
 
 pub use crate::frontend::ast::DppSelect;
 
@@ -1458,8 +1458,8 @@ impl LoweredInstr {
             Self::FmaF32 { .. } => "v_fma_f32",
             Self::FmacF32 { .. } => "v_fmac_f32",
             Self::CvtPkF8F32 { format, .. } => match format {
-                F8Format::E4M3 => "v_cvt_pk_fp8_f32",
-                F8Format::E5M2 => "v_cvt_pk_bf8_f32",
+                F8Format::E4m3 => "v_cvt_pk_fp8_f32",
+                F8Format::E5m2 => "v_cvt_pk_bf8_f32",
             },
             Self::F64 { .. } => "f64 op",
             Self::CvtToF64 { .. } => "v_cvt to f64",

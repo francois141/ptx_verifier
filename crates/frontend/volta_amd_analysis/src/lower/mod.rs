@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use id_collections::IdVec;
-use volta_common::float_bits::F8Format;
+use volta_expr::arithmetic::reading::encoding::F8Format;
 
 use crate::frontend::ast::{Counter, Instruction, Kernel, Operand, RegFile, SdwaSel};
 use crate::ir::{
@@ -810,10 +810,10 @@ fn lower_as_written(
                 .ok_or("expected a VGPR, an SGPR or an inline constant third source")?,
         }),
         ("v_cvt_pk_fp8_f32", [dst, src0, src1, selectors @ ..]) => {
-            lower_cvt_pk_f8_f32(F8Format::E4M3, dst, [src0, src1], selectors)
+            lower_cvt_pk_f8_f32(F8Format::E4m3, dst, [src0, src1], selectors)
         }
         ("v_cvt_pk_bf8_f32", [dst, src0, src1, selectors @ ..]) => {
-            lower_cvt_pk_f8_f32(F8Format::E5M2, dst, [src0, src1], selectors)
+            lower_cvt_pk_f8_f32(F8Format::E5m2, dst, [src0, src1], selectors)
         }
         // The VOP2 forms with a literal K: `fmaak` adds it, `fmamk` multiplies by it.
         ("v_fmaak_f32", [dst, src0, src1, k]) => Ok(FmaF32 {

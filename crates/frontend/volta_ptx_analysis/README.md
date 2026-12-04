@@ -144,7 +144,8 @@ constants fold eagerly.
   concrete, i.e. depend only on thread ids and concrete parameters. Otherwise the
   run fails with `NotConcrete`. One CTA runs, block (0, 0, 0) unless `AnalysisConfig::cta`
   (a launch file's `cta`) names another; it stands for the grid.
-- **Families**: `arithm.rs` (ALU, `cvt`, width canonicalization), `warp.rs`
+- **Families**: `arithm.rs` (ALU, `cvt`, width canonicalization; the float-bit idioms
+  through `volta_expr::arithmetic::reading`), `warp.rs`
   (`shfl`, `ldmatrix`, `mma.sync`, `wmma`, warp-scoped `tcgen05`),
   `cp_async.rs`, `async_bulk.rs` (TMA, `cp.async.bulk`), `mbarrier.rs`,
   `tcgen05.rs` + `tcgen05_mma.rs` (`tcgen05.mma`, and `tcgen05.cp` of a
@@ -229,6 +230,13 @@ nvcc compares floats against special values on their bits: `setp.eq.b32 x, 0xFF8
 float operation, the comparison constant is read as a float of the same width and the mask as
 `|x|`: bit equality is value equality except for NaN (outside the model) and the two zeros, which
 the reals identify. Test: `float_bit_comparisons` (also `(a + b) == bits(1.0)` is `(a + b) == 1`).
+The readings of the bits themselves (the bit equality, the magnitude mask, libdevice's sign
+transfer `(x & sign) | y`, its `logf` exponent field and mantissa and its `expf` exponent scale,
+an unsigned `<` of a float's bits) are `volta_expr::arithmetic::reading`'s `compare`, `sign` and
+`float_fields`, shared with the AMD frontend, as `selp`'s reading of a clamp as `max`/`min` is
+its `select`, `lop3`'s truth table and f16 sign injection its `lut`, `.relu`/`.sat` its `clamp`,
+`cvt.rzi`'s rounding and saturation its `convert`, and every concrete bit pattern read at a
+float type (`eval/float_bits.rs`, which only maps PTX's types to formats) its `encoding`.
 
 ### vote.sync, redux.sync, brev, bfind
 

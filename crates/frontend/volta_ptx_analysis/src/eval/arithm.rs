@@ -13,15 +13,9 @@ use crate::ir::symbols::RegId;
 use crate::ir::types::ScalarTypeExt;
 use crate::ir::{BinOp, Clamp, CmpOp, InstrId, IntegerRounding, Operand, UnaryOp};
 use volta_common::logging::warn;
-use volta_expr::symbolic_full::{ExprId, ExprNode, Real, Signedness, Type, Width};
-
-/// The `lop3` truth table of `(a & b) ^ c`.
-const LOP3_AND_XOR: u32 = 0x6a;
-/// The sign bits of the two f16 halves of a 32-bit word: their mask, and each one's position.
-const F16X2_SIGNS: u32 = 0x8000_8000;
-const F16X2_SIGN_BITS: [u32; 2] = [15, 31];
-/// The packed f16 pair `(-1.0, -1.0)`.
-const F16X2_MINUS_ONES: u32 = 0xbc00_bc00;
+use volta_expr::arithmetic::reading::encoding::FloatFormat;
+use volta_expr::arithmetic::reading::{clamp, compare, convert, float_fields, sign};
+use volta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Signedness, Type, Width};
 
 /// Which 16-bit half of a `.b32` funnel-shift operand to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,12 +71,12 @@ impl<'p> Interpreter<'p> {
             });
         }
 
+        let arena = &mut self.arena;
         let field = match op {
-            BinOp::And => self
-                .exponent_field(ty, a, b)
-                .or_else(|| self.float_abs_mask(ty, a, b)),
-            BinOp::Sub if ty.is_integer() => self.mantissa(ty, a, b),
-            BinOp::Shl => self.exponent_scale(ty, a, b),
+            BinOp::And => float_fields::exponent_field(arena, expr_type(ty), a, b)
+                .or_else(|| sign::abs_mask(arena, expr_type(ty), a, b)),
+            BinOp::Sub if ty.is_integer() => float_fields::mantissa(arena, expr_type(ty), a, b),
+            BinOp::Shl => float_fields::exponent_scale(arena, expr_type(ty), a, b),
             _ => None,
         };
         if let Some(field) = field {
@@ -114,55 +108,10 @@ impl<'p> Interpreter<'p> {
     /// A symbolic `or` in the instruction's type, reading libdevice's sign transfer `(x & sign) |
     /// y` of two floats as the value it gives.
     fn eval_or(&mut self, ty: ScalarType, a: ExprId, b: ExprId) -> ExprId {
-        let transferred = self
-            .sign_transfer(ty, a, b)
-            .or_else(|| self.sign_transfer(ty, b, a));
+        let transferred = sign::sign_transfer(&mut self.arena, expr_type(ty), a, b)
+            .or_else(|| sign::sign_transfer(&mut self.arena, expr_type(ty), b, a));
 
         transferred.unwrap_or_else(|| self.arena.bit_or(expr_type(ty), a, b))
-    }
-
-    /// `(x & sign) | y` for floats `x` and `y`: or-ing in `x`'s sign bit leaves `y` where `x` is
-    /// non-negative and makes it `-|y|` where `x` is negative, `x < 0 ? -|y| : y`.
-    fn sign_transfer(&mut self, ty: ScalarType, masked: ExprId, y: ExprId) -> Option<ExprId> {
-        let bits = ty.bits();
-        if !(16..=64).contains(&bits) {
-            return None;
-        }
-        let sign = 1u64 << (bits - 1);
-        let is_sign = |e: ExprId| {
-            self.arena
-                .as_int_const(e)
-                .is_some_and(|c| (c as u64) & (u64::MAX >> (64 - bits)) == sign)
-        };
-
-        let ExprNode::BitAnd(p, q) = *self.arena.node(masked) else {
-            return None;
-        };
-        let x = if is_sign(q) {
-            p
-        } else if is_sign(p) {
-            q
-        } else {
-            return None;
-        };
-
-        if !self.is_float_value(x) || !self.is_float_value(y) {
-            return None;
-        }
-
-        let float = Type::Float(Width(bits as u16));
-        let zero = self.arena.int(0);
-        let negative = self.arena.lt(Type::Pred, x, zero);
-        let magnitude = self.arena.abs(float, y);
-        let negated = self.arena.neg(float, magnitude);
-
-        Some(self.arena.select(float, negative, negated, y))
-    }
-
-    /// Whether `e` is a float's value rather than a word: a float operation's result or an input.
-    pub(in crate::eval) fn is_float_value(&self, e: ExprId) -> bool {
-        matches!(self.arena.ty(e), Some(Type::Float(_) | Type::Real))
-            || matches!(self.arena.node(e), ExprNode::InputElement { .. })
     }
 
     /// A symbolic `xor` in the instruction's type. Lowering negates a float's sign-bit flip,
@@ -187,79 +136,6 @@ impl<'p> Interpreter<'p> {
             );
         }
         self.arena.bit_xor(expr_type(ty), a, b)
-    }
-
-    /// `lop3.b32 d, q, 0x80008000, 0xbc00bc00, 0x6a`, that is `(q & signs) ^ (-1.0, -1.0)`: the
-    /// packed f16 pair of -1.0s whose signs the sign bits of `q` flip, so each half is +1 where
-    /// its bit of `q` is set and -1 where it is clear, `2 * bit - 1`. `None` for another `lop3`.
-    pub(in crate::eval) fn lop3_signed_ones(
-        &mut self,
-        lut: u32,
-        sources: [ExprId; 3],
-        words: [u32; 3],
-        symbolic: &[usize],
-    ) -> Option<Value> {
-        let [q, _, _] = sources;
-        let is_sign_injection =
-            lut == LOP3_AND_XOR && symbolic == [0] && words[1..] == [F16X2_SIGNS, F16X2_MINUS_ONES];
-        if !is_sign_injection {
-            return None;
-        }
-        let (word, half) = (Type::Bits(Width(32)), Type::Float(Width(16)));
-        let [lo, hi] = F16X2_SIGN_BITS.map(|sign| {
-            let sign = self.arena.int(i64::from(sign));
-            let shifted = self.arena.lshr(word, q, sign);
-            let one = self.arena.int(1);
-            let bit = self.arena.bit_and(word, shifted, one);
-            let two = self.arena.int(2);
-            let doubled = self.arena.mul(half, two, bit);
-            let one = self.arena.int(1);
-            self.arena.sub(half, doubled, one)
-        });
-        Some(Value::Pair(lo, hi))
-    }
-
-    /// `lop3.b32` over operands not all concrete (`symbolic` positions; `words`
-    /// the rest): each symbolic `x` is Shannon-expanded as `low ^ (x & (low ^ high))`,
-    /// exact bitwise, folding to one masked xor for the f16 sign-decode idiom.
-    pub(in crate::eval) fn lop3_expand(
-        &mut self,
-        lut: u32,
-        sources: [ExprId; 3],
-        words: [u32; 3],
-        symbolic: &[usize],
-    ) -> ExprId {
-        const ALL_ONES: i64 = u32::MAX as i64;
-        let Some((&position, rest)) = symbolic.split_first() else {
-            return self.arena.int(i64::from(lop3_truth_table(lut, words)));
-        };
-        let mut low_words = words;
-        low_words[position] = 0;
-        let mut high_words = words;
-        high_words[position] = u32::MAX;
-        let low = self.lop3_expand(lut, sources, low_words, rest);
-        let high = self.lop3_expand(lut, sources, high_words, rest);
-        let difference = self.b32_xor(low, high);
-        let selected = match self.arena.as_int_const(difference) {
-            Some(0) => return low,
-            Some(ALL_ONES) => sources[position],
-            _ => self
-                .arena
-                .bit_and(Type::Bits(Width(32)), sources[position], difference),
-        };
-        self.b32_xor(low, selected)
-    }
-
-    /// `a ^ b` over 32-bit bit patterns, applying `x ^ 0 = x` here since the
-    /// arena's folding is width-agnostic; a symbolic side goes through
-    /// [`Self::eval_xor`].
-    fn b32_xor(&mut self, a: ExprId, b: ExprId) -> ExprId {
-        match (self.arena.as_int_const(a), self.arena.as_int_const(b)) {
-            (Some(x), Some(y)) => self.arena.int(x ^ y),
-            (Some(0), _) => b,
-            (_, Some(0)) => a,
-            _ => self.eval_xor(ScalarType::B32, a, b),
-        }
     }
 
     /// Exact concrete integer semantics for `ty`.
@@ -710,35 +586,9 @@ impl<'p> Interpreter<'p> {
         Some(self.arena.int(hi))
     }
 
-    /// `and.b32 x, 0x7fffffff` of a float operation `x` (nvcc's `fabsf(x) == 0` test on the
-    /// bits) is `|x|`, as lowering reads the same mask on a float-typed `and`.
-    fn float_abs_mask(&mut self, ty: ScalarType, a: ExprId, b: ExprId) -> Option<ExprId> {
-        let width = ty.bits();
-        if ty.is_float() || !matches!(width, 16 | 32 | 64) {
-            return None;
-        }
-        let magnitude = (1u64 << (width - 1)) - 1;
-        let is_mask = |e: ExprId| {
-            self.arena
-                .as_int_const(e)
-                .is_some_and(|m| mask_to(m, width) == magnitude)
-        };
-        let is_float = |e: ExprId| {
-            matches!(self.arena.ty(e), Some(volta_expr::symbolic_full::Type::Float(w))
-                if u32::from(w.0) == width)
-        };
-        let x = match (is_mask(a), is_mask(b)) {
-            (false, true) if is_float(a) => a,
-            (true, false) if is_float(b) => b,
-            _ => return None,
-        };
-        let float = self.arena.ty(x).expect("a float operation");
-        Some(self.arena.abs(float, x))
-    }
-
-    /// `setp.{eq,ne}.b32 x, imm` of a float operation `x` (nvcc's `sum == -INFINITY` as
-    /// `x == 0xFF800000`): bit equality is value equality with `imm` read as a float of the
-    /// same width, NaN aside (Volta has none); the reals' one zero stands for +0 and -0 alike.
+    /// `setp.{eq,ne}.b32 x, imm` of a float operation `x` against a constant (nvcc's `sum ==
+    /// -INFINITY` as `x == 0xFF800000`): the shared bit equality of floats, the constant read
+    /// as a float of the comparison's width, a 16-bit one as an f16.
     fn float_bits_equality(
         &mut self,
         pc: InstrId,
@@ -750,32 +600,29 @@ impl<'p> Interpreter<'p> {
         if ty.is_float() || !matches!(cmp, CmpOp::Eq | CmpOp::Ne) {
             return Ok(None);
         }
-        let float_ty = match ty.bits() {
-            16 => ScalarType::F16,
-            32 => ScalarType::F32,
-            64 => ScalarType::F64,
+        let format = match ty.bits() {
+            16 => FloatFormat::F16,
+            32 => FloatFormat::F32,
+            64 => FloatFormat::F64,
             _ => return Ok(None),
         };
-        let is_float = |arena: &volta_expr::symbolic_full::ExprArena, e: ExprId| {
-            matches!(arena.ty(e), Some(volta_expr::symbolic_full::Type::Float(w))
-                if u32::from(w.0) == ty.bits())
+        let is_float =
+            |arena: &ExprArena, e: ExprId| arena.ty(e) == Some(Type::Float(format.width()));
+        let applies = match (self.arena.as_int_const(a), self.arena.as_int_const(b)) {
+            (None, Some(_)) => is_float(&self.arena, a),
+            (Some(_), None) => is_float(&self.arena, b),
+            _ => false,
         };
-        let (value, bits) = match (self.arena.as_int_const(a), self.arena.as_int_const(b)) {
-            (None, Some(_)) if is_float(&self.arena, a) => (a, b),
-            (Some(_), None) if is_float(&self.arena, b) => (b, a),
-            _ => return Ok(None),
-        };
-        let bits = mask_to(
-            self.arena.as_int_const(bits).expect("a constant"),
-            ty.bits(),
-        );
-        let bits = self.arena.int(bits as i64);
-        let constant = super::float_bits::decode_float_bits(&mut self.arena, pc, float_ty, bits)?;
-        let ty = expr_type(float_ty);
-        Ok(Some(match cmp {
-            CmpOp::Eq => self.arena.eq(ty, value, constant),
-            _ => self.arena.ne(ty, value, constant),
-        }))
+        if !applies {
+            return Ok(None);
+        }
+        let equal = matches!(cmp, CmpOp::Eq);
+        compare::bits_equality(&mut self.arena, format, equal, a, b).map_err(|nan| {
+            EvalError::Unsupported {
+                pc,
+                what: nan.to_string(),
+            }
+        })
     }
 
     pub(in crate::eval) fn eval_cmp(
@@ -830,7 +677,11 @@ impl<'p> Interpreter<'p> {
             return Ok(r);
         }
 
-        if let Some(below) = self.below_bits(cmp, ty, a, b) {
+        let unsigned_below = matches!(cmp, CmpOp::Lo)
+            || (matches!(cmp, CmpOp::Lt) && (ty.is_unsigned_int() || ty.is_bits_type()));
+        if unsigned_below
+            && let Some(below) = compare::below_bits(&mut self.arena, expr_type(ty), a, b)
+        {
             return Ok(below);
         }
 
@@ -851,51 +702,17 @@ impl<'p> Interpreter<'p> {
         })
     }
 
-    /// Decode a concrete fp8 byte via an `eval::float_bits` decoder into an exact
-    /// real, erroring loudly on NaN encodings (out of Volta's real-valued model).
-    /// `what` names the consuming instruction and format for the message.
-    pub(in crate::eval) fn decode_fp8_byte(
-        &mut self,
-        pc: InstrId,
-        what: &str,
-        byte: u8,
-        decode: fn(u8) -> Option<f64>,
-    ) -> EvalResult<ExprId> {
-        let value = decode(byte).ok_or_else(|| EvalError::Unsupported {
-            pc,
-            what: format!(
-                "{what}: source byte {byte:#x} encodes NaN, which Volta's real-valued model \
-                 cannot represent"
-            ),
-        })?;
-        self.arena
-            .float_from_f64(value)
-            .map_err(|e| EvalError::Unsupported {
-                pc,
-                what: format!("{what} decoded constant: {e}"),
-            })
-    }
-
-    /// Apply a float clamp, exact over the reals: `.relu` is `max(r, 0)`, `.sat`
-    /// is `min(max(r, 0), 1)` (the spec's NaN flushing is out of model).
+    /// An instruction's `.relu` or `.sat` on its result `r`, the shared clamp forms.
     pub(in crate::eval) fn apply_clamp(
         &mut self,
-        clamp: Option<Clamp>,
+        mode: Option<Clamp>,
         ty: ScalarType,
         r: ExprId,
     ) -> ExprId {
-        match clamp {
+        match mode {
             None => r,
-            Some(Clamp::Relu) => {
-                let zero = self.arena.real(Real::zero());
-                self.arena.max(expr_type(ty), r, zero)
-            }
-            Some(Clamp::Sat) => {
-                let zero = self.arena.real(Real::zero());
-                let one = self.arena.real(Real::one());
-                let low_clamped = self.arena.max(expr_type(ty), r, zero);
-                self.arena.min(expr_type(ty), low_clamped, one)
-            }
+            Some(Clamp::Relu) => clamp::relu(&mut self.arena, expr_type(ty), r),
+            Some(Clamp::Sat) => clamp::saturate(&mut self.arena, expr_type(ty), r),
         }
     }
 
@@ -945,37 +762,23 @@ impl<'p> Interpreter<'p> {
         a: ExprId,
     ) -> EvalResult<ExprId> {
         let value = float_bits::decode_float_bits(&mut self.arena, pc, src_ty, a)?;
-        let real = match self.arena.value_node(value) {
-            ExprNode::RealConst(r) => r.clone(),
-            ExprNode::IntConst(v) => Real::from_i64(*v),
-            ExprNode::ToFloat(int) => {
-                return Ok(if dst_ty.is_float() { value } else { *int });
-            }
-            _ => {
-                return Err(EvalError::Unsupported {
-                    pc,
-                    what: format!(
-                        "cvt rounding a symbolic .{src_ty:?} to an integer (no expression \
-                         form)"
-                    ),
-                });
-            }
+        if let ExprNode::ToFloat(int) = *self.arena.value_node(value) {
+            return Ok(if dst_ty.is_float() { value } else { int });
+        }
+        let symbolic = || EvalError::Unsupported {
+            pc,
+            what: format!("cvt rounding a symbolic .{src_ty:?} to an integer (no expression form)"),
         };
-        let rounded = real.round_to_integer(rounding);
         if dst_ty.is_float() {
+            let rounded = convert::round(&self.arena, value, rounding).ok_or_else(symbolic)?;
             return Ok(self.arena.real(rounded));
         }
+        let n = convert::to_integer(&self.arena, value, rounding, expr_type(dst_ty))
+            .ok_or_else(symbolic)?;
         let bits = dst_ty.bits().min(64);
-        let signed = dst_ty.is_signed_int();
-        let (lo, hi) = if signed {
-            (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
-        } else {
-            (0, (1i128 << bits) - 1)
-        };
-        let n = rounded
-            .clamp_integer(lo, hi)
-            .expect("an integer rounding is an integer or an infinity");
-        Ok(self.arena.int(canon_int(n as i64, bits, signed)))
+        Ok(self
+            .arena
+            .int(canon_int(n as i64, bits, dst_ty.is_signed_int())))
     }
 
     /// `bmsk.{clamp,wrap}.b32` over concrete operands (PTX ISA 9.7.1.22, Semantics).
@@ -1357,15 +1160,6 @@ impl<'p> Interpreter<'p> {
         };
         Ok(Some(shifted))
     }
-}
-
-/// `lop3.b32` over three concrete 32-bit sources: result bit `i` is bit
-/// `(a_i << 2) | (b_i << 1) | c_i` of the 8-entry truth table.
-fn lop3_truth_table(lut: u32, [a, b, c]: [u32; 3]) -> u32 {
-    (0..32).fold(0, |result, i| {
-        let index = (((a >> i) & 1) << 2) | (((b >> i) & 1) << 1) | ((c >> i) & 1);
-        result | (((lut >> index) & 1) << i)
-    })
 }
 
 /// Zero-extend the low `bits` of `v` into a u64.

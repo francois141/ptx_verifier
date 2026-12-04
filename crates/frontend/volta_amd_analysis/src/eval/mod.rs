@@ -6,7 +6,6 @@ mod buffer;
 mod declarations;
 mod divergence;
 mod ds;
-mod exp2_range;
 mod global;
 mod grid;
 mod interp;

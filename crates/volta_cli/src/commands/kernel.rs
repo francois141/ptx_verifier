@@ -12,7 +12,7 @@ use volta_common::run_log;
 use volta_equivalence::EquivCheckOptions;
 use volta_equivalence::check::EquivCheckReport;
 use volta_equivalence::equiv::DEFAULT_RECYCLE_TERMS;
-use volta_expr::rewrite::Rewrites;
+use volta_expr::arithmetic::rewrite::Rewrites;
 use volta_pipeline::{
     DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, GraphEvidence, Isa, LeanSolution,
     Solution, Solver, Solvers, SpecCheckTimes, claim, domain,
