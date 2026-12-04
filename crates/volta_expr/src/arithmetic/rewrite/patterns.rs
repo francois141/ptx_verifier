@@ -2,7 +2,7 @@
 //! equality, halving and constant scaling, monomials and cubics, the `tanh` form the analyses
 //! build, and the selects piecewise activations compile to.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rug::Rational;
 use volta_common::commutative::either;
@@ -84,7 +84,7 @@ impl<'a> Matcher<'a> {
                     scale *= c;
                     id = rest;
                 }
-                ExprNode::Add(a, b) if a == b => {
+                ExprNode::Add(a, b) if self.same(a, b) => {
                     scale *= 2;
                     id = a;
                 }
@@ -277,6 +277,110 @@ impl<'a> Matcher<'a> {
         Some(coefficients)
     }
 
+    /// The coefficients, lowest degree first and without trailing zeros, of `id` as a
+    /// polynomial in `t` with constant coefficients, in any association of `add`, `sub`, `mul`
+    /// and `neg`; with `root`, the product `root * root` (`x * x` for `t = |x|`) is `t^2`.
+    pub(super) fn polynomial(
+        self,
+        id: ExprId,
+        t: ExprId,
+        root: Option<ExprId>,
+    ) -> Option<Vec<Rational>> {
+        let mut read = HashMap::new();
+        let mut coefficients = self.read_polynomial(id, t, root, &mut read)?;
+        while coefficients.last().is_some_and(|c| *c == 0) {
+            coefficients.pop();
+        }
+        Some(coefficients)
+    }
+
+    fn read_polynomial(
+        self,
+        id: ExprId,
+        t: ExprId,
+        root: Option<ExprId>,
+        read: &mut HashMap<ExprId, Option<Vec<Rational>>>,
+    ) -> Option<Vec<Rational>> {
+        if let Some(found) = read.get(&id) {
+            return found.clone();
+        }
+        let found = self.polynomial_node(id, t, root, read);
+        read.insert(id, found.clone());
+        found
+    }
+
+    fn polynomial_node(
+        self,
+        id: ExprId,
+        t: ExprId,
+        root: Option<ExprId>,
+        read: &mut HashMap<ExprId, Option<Vec<Rational>>>,
+    ) -> Option<Vec<Rational>> {
+        if self.same(id, t) {
+            return Some(vec![Rational::new(), Rational::from(1)]);
+        }
+        if let Some(c) = self.constant(id) {
+            return Some(vec![c]);
+        }
+        let is_root = |e: ExprId| root.is_some_and(|r| self.same(e, r));
+        let mut sub = |e: ExprId| self.read_polynomial(e, t, root, read);
+        match *self.node(id) {
+            ExprNode::Add(a, b) => Some(sum(sub(a)?, sub(b)?)),
+            ExprNode::Sub(a, b) => Some(sum(sub(a)?, negated(sub(b)?))),
+            ExprNode::Neg(a) => Some(negated(sub(a)?)),
+            ExprNode::Mul(a, b) if is_root(a) && is_root(b) => {
+                Some(vec![Rational::new(), Rational::new(), Rational::from(1)])
+            }
+            ExprNode::Mul(a, b) => {
+                let product = product(&sub(a)?, &sub(b)?);
+                (product.len() <= MAX_POLYNOMIAL_DEGREE + 1).then_some(product)
+            }
+            _ => None,
+        }
+    }
+
+    /// The coefficients of `id` as `sum c_i leaves_i + k`, each leaf matched structurally, then
+    /// `k`: constants added, subtracted, negated or multiplied atop the leaves.
+    pub(super) fn linear(self, id: ExprId, leaves: &[ExprId]) -> Option<(Vec<Rational>, Rational)> {
+        let mut coefficients = vec![Rational::new(); leaves.len()];
+        let mut constant = Rational::new();
+        let mut pending = vec![(id, Rational::from(1))];
+        while let Some((id, scale)) = pending.pop() {
+            if let Some(i) = leaves.iter().position(|&leaf| self.same(id, leaf)) {
+                coefficients[i] += scale;
+                continue;
+            }
+            if let Some(k) = self.constant(id) {
+                constant += scale * k;
+                continue;
+            }
+            match *self.node(id) {
+                ExprNode::Add(a, b) => pending.extend([(a, scale.clone()), (b, scale)]),
+                ExprNode::Sub(a, b) => pending.extend([(a, scale.clone()), (b, -scale)]),
+                ExprNode::Neg(a) => pending.push((a, -scale)),
+                ExprNode::Mul(a, b) => {
+                    let (k, rest) = either(a, b, |k, rest| Some((self.constant(k)?, rest)))?;
+                    pending.push((rest, scale * k));
+                }
+                _ => return None,
+            }
+        }
+        Some((coefficients, constant))
+    }
+
+    /// `(x, m)` of the sign transfer `x < 0 ? -|m| : |m|`, `copysign(m, x)`.
+    pub(super) fn copysign(self, id: ExprId) -> Option<(ExprId, ExprId)> {
+        let ExprNode::Select(condition, negative, positive) = *self.node(id) else {
+            return None;
+        };
+        let ExprNode::Lt(x, zero) = *self.node(condition) else {
+            return None;
+        };
+        let magnitude = self.abs(positive)?;
+        let negated = self.abs(self.negated(negative)?)?;
+        (self.is(zero, 0) && self.same(magnitude, negated)).then_some((x, magnitude))
+    }
+
     /// `x` of `-x` or `0 - x`.
     pub(super) fn negated(self, id: ExprId) -> Option<ExprId> {
         match *self.node(id) {
@@ -325,6 +429,33 @@ impl<'a> Matcher<'a> {
             _ => None,
         }
     }
+}
+
+/// The highest degree [`Matcher::polynomial`] reads, past every library approximation's.
+const MAX_POLYNOMIAL_DEGREE: usize = 24;
+
+fn sum(mut a: Vec<Rational>, b: Vec<Rational>) -> Vec<Rational> {
+    if a.len() < b.len() {
+        a.resize(b.len(), Rational::new());
+    }
+    for (x, y) in a.iter_mut().zip(b) {
+        *x += y;
+    }
+    a
+}
+
+fn negated(a: Vec<Rational>) -> Vec<Rational> {
+    a.into_iter().map(|c| -c).collect()
+}
+
+fn product(a: &[Rational], b: &[Rational]) -> Vec<Rational> {
+    let mut product = vec![Rational::new(); a.len() + b.len() - 1];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate() {
+            product[i + j] += Rational::from(x * y);
+        }
+    }
+    product
 }
 
 fn children(node: &ExprNode) -> Vec<ExprId> {

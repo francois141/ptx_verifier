@@ -28,7 +28,7 @@ pub(super) fn floats(values: &[(i64, u32)]) -> Vec<Rational> {
 
 /// `tanh(x)`, as the `(e^{2x} - 1) / (e^{2x} + 1)` lowering writes.
 pub(super) struct Tanh {
-    x: ExprId,
+    pub(super) x: ExprId,
 }
 
 impl Tanh {
@@ -102,8 +102,14 @@ fn saturated(m: Matcher, id: ExprId, x: ExprId) -> bool {
     {
         return false;
     }
+    complement_ratio(m, below, x)
+}
+
+/// Whether `id` is `1 - 2 / (e^{2|x|} + 1)`, as `(1 / (e + 1)) * -2 + 1`.
+pub(super) fn complement_ratio(m: Matcher, id: ExprId, x: ExprId) -> bool {
+    let is_magnitude = |e: ExprId| m.abs(e).is_some_and(|y| m.same(y, x));
     let found = (|| {
-        let ExprNode::Add(a, b) = *m.node(below) else {
+        let ExprNode::Add(a, b) = *m.node(id) else {
             return None;
         };
         either(a, b, |scaled, one| {
