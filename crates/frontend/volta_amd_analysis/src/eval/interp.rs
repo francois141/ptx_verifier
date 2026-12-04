@@ -8,6 +8,8 @@ use volta_expr::FullOutputs;
 use volta_expr::symbolic_full::{ExprArena, ExprId, Type, Width};
 use volta_graph::{EventGraph, GraphBuilder, Provenance};
 
+use super::declarations::graph_builder;
+
 use crate::ir::{
     Addend64, BranchCondition, BufferLoadDst, CarryOp, DppBound, DppControl, DppOp, DsReadDst,
     DsWriteData, InstrId, LaneMask, LdsAccesses, LoweredInstr, LoweredKernel, ModifiedSrc, Sgpr,
@@ -117,7 +119,7 @@ impl<'a> Interpreter<'a> {
             global,
             lds: Lds::new(lds_size, workgroups),
             waves,
-            graph: GraphBuilder::new(provenance),
+            graph: graph_builder(provenance),
             workgroups,
         })
     }

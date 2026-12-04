@@ -193,7 +193,7 @@ impl Interpreter<'_> {
             }
             LoweredInstr::Tcgen05RelinquishAllocPermit => {
                 self.tensor.relinquish_alloc_permit();
-                self.graph.tmem_relinquish(tix(members[0]), point(pc));
+                self.record_tmem_relinquish(members[0], pc);
             }
             LoweredInstr::Setmaxnreg => {}
             LoweredInstr::Tcgen05Ld {
@@ -1316,8 +1316,7 @@ impl Interpreter<'_> {
             .tensor
             .alloc(num_cols)
             .map_err(|e| EvalError::from_tensor_mem(leader, pc, e))?;
-        self.graph
-            .tmem_alloc(tix(leader), point(pc), taddr as u16, num_cols as u16);
+        self.record_tmem_alloc(leader, pc, taddr as u16, num_cols as u16);
         let value = Value::Scalar(self.arena.int(taddr as i64));
         self.mem_write(leader, pc, MemSpace::Shared, dst_addr, 4, value)
     }

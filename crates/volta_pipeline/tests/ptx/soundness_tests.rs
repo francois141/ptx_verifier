@@ -393,7 +393,7 @@ fn address_constant_expression_must_not_hide_a_write_write_race() {
     )
     .expect("the counterexample must execute");
     assert_eq!(
-        verified.graph.verdict(Property::MemoryConflict),
+        verified.graph.verdict(Property::Conflicts),
         Verdict::Fail,
         "`[%ptr + (4 | 4)]` and `[%ptr + 4]` must conflict; report: {:#?}",
         verified.graph
@@ -501,7 +501,7 @@ fn redux_idiom_must_not_verify_its_predicate_side_effect_race() {
     let verified =
         verify(&module, Some("k"), out_config(2, 4)).expect("the counterexample must execute");
     assert_eq!(
-        verified.graph.verdict(Property::MemoryConflict),
+        verified.graph.verdict(Property::Conflicts),
         Verdict::Fail,
         "both threads store out[0]; report: {:#?}",
         verified.graph

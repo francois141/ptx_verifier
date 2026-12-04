@@ -9,9 +9,12 @@ use volta_graph::{
     BarrierWait, BlockedOn, BlockedThread, BulkWaitScope, CollectiveSide, ContributionKind, Effect,
     EventId, Footprint, GenerationEvidence, GenerationId, GenerationKind, GroupWait, MbarrierState,
     MemberOrdering, OperandRole, OrdinaryAccess, Parity, ProgramPoint, Proxy, Space, StoredValue,
-    SyncObjectId, SyncObjectKind, ThreadIx,
+    SyncObjectId, SyncObjectKind, ThreadIx, Value as Property,
 };
 
+use crate::eval::declarations::{
+    COMPLETION_FENCES_PROXY, TCGEN05_PIPELINE, TMEM_PERMIT, implies_proxy_fence,
+};
 use crate::eval::interp::{BarrierArrivals, Interpreter, Status};
 use crate::eval::value::{MbarrierId, Value};
 use crate::eval::{ThreadId, WARP_SIZE};
@@ -206,7 +209,11 @@ impl Interpreter<'_> {
             }
             AccessOrigin::Async { op, proxy, role } => {
                 let access = access(proxy, role);
-                self.graph.ordinary_async_effect(op, tix(t), access);
+                let effect = self.graph.ordinary_async_effect(op, tix(t), access);
+                if implies_proxy_fence(self.graph.graph_so_far().async_op(op).kind) {
+                    let marked = Property::text("proxy.async");
+                    self.graph.annotate(effect, COMPLETION_FENCES_PROXY, marked);
+                }
             }
             AccessOrigin::Applied => {}
         }
@@ -241,7 +248,13 @@ impl Interpreter<'_> {
             role,
             effect,
         };
-        self.graph.ordinary_async_effect(op, tix(t), access);
+        let event = self.graph.ordinary_async_effect(op, tix(t), access);
+        let kind = self.graph.graph_so_far().async_op(op).kind;
+        if matches!(kind, AsyncOpKind::Tcgen05Ld | AsyncOpKind::Tcgen05St) {
+            let warp = i64::from(t.0 / WARP_SIZE);
+            self.graph
+                .annotate(event, TCGEN05_PIPELINE, Property::Int(warp));
+        }
     }
 
     /// Record `op`'s effect on the cells `(lane_base + lane, col_base + col)` of `cells`, merging
@@ -292,6 +305,26 @@ impl Interpreter<'_> {
             self.record_tmem_effect(op, t, effect, start, (end - i) as u32, col, cols);
             i = end;
         }
+    }
+
+    /// `t` allocates Tensor Memory columns `[col, col + cols)` under the CTA's permit.
+    pub(in crate::eval) fn record_tmem_alloc(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        col: u16,
+        cols: u16,
+    ) {
+        let event = self.graph.tmem_alloc(tix(t), point(pc), col, cols);
+        self.graph
+            .annotate(event, TMEM_PERMIT, Property::text("cta"));
+    }
+
+    /// `t`'s warp gives up the CTA's allocation permit.
+    pub(in crate::eval) fn record_tmem_relinquish(&mut self, t: ThreadId, pc: InstrId) {
+        let event = self.graph.tmem_relinquish(tix(t), point(pc));
+        self.graph
+            .annotate(event, TMEM_PERMIT, Property::text("cta"));
     }
 
     // =====================================================================

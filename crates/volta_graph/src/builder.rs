@@ -13,6 +13,7 @@ use crate::model::{
     OrderingKind, Parity, Provenance, Proxy, ReductionOp, Space, StoredValue, SyncObject,
     SyncObjectKind, Terminal,
 };
+use crate::properties::{Declaration, Key, Value};
 
 /// Append-only construction of an [`EventGraph`] in trace order. It records what the producer
 /// reports and keeps the graph's indexes consistent, including the generations of named
@@ -96,10 +97,32 @@ impl GraphBuilder {
                     cause: AbortCause::Error,
                     reason: "graph under construction".to_string(),
                 },
+                annotations: Default::default(),
+                declarations: Vec::new(),
             },
             numbered: HashMap::new(),
             forming_barriers: HashMap::new(),
         }
+    }
+
+    /// Give `event` the property `key = value`. Panics on an intrinsic key, which the graph
+    /// derives itself.
+    pub fn annotate(&mut self, event: EventId, key: Key, value: Value) {
+        assert!(
+            !key.is_intrinsic(),
+            "{} is an intrinsic property",
+            key.name()
+        );
+        self.graph
+            .annotations
+            .entry(event)
+            .or_default()
+            .push((key, value));
+    }
+
+    /// Declare a fact of the producer's ISA the graph checks enforce or rely on.
+    pub fn declare(&mut self, declaration: impl Into<Declaration>) {
+        self.graph.declarations.push(declaration.into());
     }
 
     /// Events recorded so far: the position the next event will take.
