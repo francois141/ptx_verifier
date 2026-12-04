@@ -15,14 +15,9 @@ use volta_graph::{
     Footprint, GenerationId, GenerationKind, GroupFamily, MemberOrdering, OrderingKind, Parity,
     Proxy, Space, StoredValue, SyncObjectId, SyncObjectKind, Terminal, ThreadIx, ThreadUnit,
 };
-use volta_graph_check::allocation_order::AllocationOrderViolation;
-use volta_graph_check::allocation_permit::AllocationPermitViolation;
-use volta_graph_check::barrier_epoch::EpochViolation;
-use volta_graph_check::domain::ConflictKind;
-use volta_graph_check::mbarrier_release_order::ReleaseOrderViolation;
-use volta_graph_check::pipeline::pipeline_edges;
-use volta_graph_check::proxy_order::MissingFence;
-use volta_graph_check::resource_lifetime::LifetimeViolation;
+use volta_graph_check::races::conflict::{ConflictKind, Location, Race};
+use volta_graph_check::synchronization::prefix::PrefixViolation;
+use volta_graph_check::synchronization::separation::Unseparated;
 use volta_graph_check::{GraphConclusion, GraphReport, Property, PropertyResult, Verdict};
 
 use crate::json::Json;
@@ -55,13 +50,9 @@ pub struct Run<'a> {
     pub outcome: Outcome<'a>,
 }
 
-/// The checks whose failure is a race condition: an unordered conflicting access, or a
-/// cross-proxy pair no proxy fence orders.
-const RACE_CHECKS: [Property; 3] = [
-    Property::MemoryConflict,
-    Property::ProxyOrder,
-    Property::TensorOrder,
-];
+/// The stages whose failure is a race condition: an unordered conflicting access, or a pair a
+/// declared rule (a proxy fence, a tensor-map release) does not order.
+const RACE_CHECKS: [Property; 2] = [Property::Conflicts, Property::Rules];
 
 /// A run's outcome: what its checks concluded, or why it never got a conclusion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,9 +469,6 @@ fn edges(graph: &EventGraph) -> Json {
         for &r in &g.releases {
             push(release, completion, r);
         }
-    }
-    for e in pipeline_edges(graph).edges(graph) {
-        push("pipeline", e.from, e.to);
     }
     Json::Obj(
         by_kind
@@ -952,19 +940,81 @@ fn findings<E, V>(
     }
 }
 
-fn epoch_violation(graph: &EventGraph, v: &EpochViolation) -> (String, Vec<EventId>) {
-    let mut events = vec![v.synchronization, v.operation];
-    events.extend(v.predecessor);
-    (
-        format!(
-            "e{} of {} is not separated from synchronization e{} of {}",
-            v.operation.0,
-            generation_name(graph, v.next),
-            v.synchronization.0,
-            generation_name(graph, v.generation)
+fn separation_violation(graph: &EventGraph, v: &Unseparated) -> (String, Vec<EventId>) {
+    match *v {
+        Unseparated::StartsEarly {
+            previous,
+            next,
+            operation,
+            ..
+        } => (
+            format!(
+                "e{} of {} may start before {} completes",
+                operation.0,
+                generation_name(graph, next),
+                generation_name(graph, previous)
+            ),
+            vec![operation],
         ),
-        events,
-    )
+        Unseparated::WaitsLate {
+            previous,
+            next,
+            wait,
+            ..
+        } => (
+            format!(
+                "wait e{} of {} may start after {} completes",
+                wait.0,
+                generation_name(graph, previous),
+                generation_name(graph, next)
+            ),
+            vec![wait],
+        ),
+    }
+}
+
+fn prefix_violation(graph: &EventGraph, v: &PrefixViolation) -> (String, Vec<EventId>) {
+    match v {
+        PrefixViolation::Unbalanced {
+            generation,
+            remaining,
+        } => (
+            format!(
+                "{} completed with potential {} left",
+                generation_name(graph, *generation),
+                remaining
+            ),
+            graph
+                .generation(*generation)
+                .contributions
+                .iter()
+                .map(|c| c.event)
+                .collect(),
+        ),
+        PrefixViolation::Premature {
+            generation,
+            applied,
+            pending,
+            potential,
+        } => {
+            let mut events = applied.clone();
+            events.extend(*pending);
+            let without = match pending {
+                Some(p) => format!(" without e{}", p.0),
+                None => String::new(),
+            };
+            (
+                format!(
+                    "{} can complete early: {} update(s){} bring its potential to {}",
+                    generation_name(graph, *generation),
+                    applied.len(),
+                    without,
+                    potential
+                ),
+                events,
+            )
+        }
+    }
 }
 
 fn conflict_kind(kind: ConflictKind) -> &'static str {
@@ -975,126 +1025,21 @@ fn conflict_kind(kind: ConflictKind) -> &'static str {
     }
 }
 
-fn lifetime_violation(v: &LifetimeViolation) -> (String, Vec<EventId>) {
-    match v {
-        LifetimeViolation::DoubleFree { alloc, deallocs } => {
-            let mut events = vec![*alloc];
-            events.extend(deallocs);
-            (
-                format!("allocation e{} is freed {} times", alloc.0, deallocs.len()),
-                events,
-            )
-        }
-        LifetimeViolation::NeverDeallocated { alloc } => (
-            format!("allocation e{} is never freed", alloc.0),
-            vec![*alloc],
-        ),
-        LifetimeViolation::UnmatchedDeallocation { dealloc } => (
-            format!("e{} frees columns no allocation provides", dealloc.0),
-            vec![*dealloc],
-        ),
-        LifetimeViolation::Uncovered { effect, alloc } => {
-            let mut events = vec![*effect];
-            events.extend(alloc);
-            (
-                format!("no allocation covers the footprint of e{}", effect.0),
-                events,
-            )
-        }
-        LifetimeViolation::UseNotBeforeDeallocation {
-            effect,
-            alloc,
-            dealloc,
-        } => (
-            format!(
-                "use e{} is not ordered before the deallocation e{}",
-                effect.0, dealloc.0
-            ),
-            vec![*alloc, *effect, *dealloc],
-        ),
-        LifetimeViolation::AllocationNotBeforeUse { effect, alloc } => (
-            format!(
-                "allocation e{} is not ordered before the use e{}",
-                alloc.0, effect.0
-            ),
-            vec![*alloc, *effect],
-        ),
-    }
-}
-
-fn allocation_order_violation(v: &AllocationOrderViolation) -> (String, Vec<EventId>) {
-    match *v {
-        AllocationOrderViolation::Unordered { earlier, later } => (
-            format!("allocations e{} and e{} are unordered", earlier.0, later.0),
-            vec![earlier, later],
-        ),
-        AllocationOrderViolation::IncreasingColumnCount {
-            earlier,
-            earlier_cols,
-            later,
-            later_cols,
-        } => (
-            format!(
-                "allocation e{} takes {} columns, more than the {} of e{} before it",
-                later.0, later_cols, earlier_cols, earlier.0
-            ),
-            vec![earlier, later],
-        ),
-    }
-}
-
-fn missing_fence(missing: MissingFence) -> &'static str {
-    match missing {
-        MissingFence::ProxyAsync => "missing fence.proxy.async",
-        MissingFence::TensormapRelease => "missing fence.proxy.tensormap::generic.release",
-        MissingFence::TensormapAcquire => "missing fence.proxy.tensormap::generic.acquire",
-    }
-}
-
-fn allocation_permit_violation(v: &AllocationPermitViolation) -> (String, Vec<EventId>) {
+fn race(r: &Race) -> (String, Vec<EventId>) {
+    let location = match r.location {
+        Location::Byte(b) => format!("{} {:#x}", space_name(b.space), b.addr),
+        Location::Cell(c) => format!("tmem lane {}, column {}", c.lane, c.col),
+    };
     (
         format!(
-            "allocation e{} is not ordered before relinquish e{}",
-            v.allocation.0, v.relinquish.0
+            "{} conflict at {}: e{} and e{} are unordered",
+            conflict_kind(r.kind),
+            location,
+            r.earlier.0,
+            r.later.0
         ),
-        vec![v.allocation, v.relinquish],
+        vec![r.earlier, r.later],
     )
-}
-
-fn release_order_violation(
-    graph: &EventGraph,
-    v: &ReleaseOrderViolation,
-) -> (String, Vec<EventId>) {
-    match *v {
-        ReleaseOrderViolation::LateStart { phase, release } => (
-            format!(
-                "the first release e{} is of {}: phase 0 released no thread",
-                release.0,
-                generation_name(graph, phase)
-            ),
-            vec![release],
-        ),
-        ReleaseOrderViolation::SkippedPhase {
-            previous,
-            phase,
-            release,
-        } => (
-            format!(
-                "release e{} of {} follows {}: the phase between released no thread",
-                release.0,
-                generation_name(graph, phase),
-                generation_name(graph, previous)
-            ),
-            vec![release],
-        ),
-        ReleaseOrderViolation::Unordered { earlier, later } => (
-            format!(
-                "release e{} is not ordered before e{}, a release of the next phase",
-                earlier.0, later.0
-            ),
-            vec![earlier, later],
-        ),
-    }
 }
 
 fn checks(graph: &EventGraph, report: &GraphReport) -> Json {
@@ -1104,86 +1049,26 @@ fn checks(graph: &EventGraph, report: &GraphReport) -> Json {
             .map(|&property| {
                 let summary = report.summary(property);
                 let findings = match property {
-                    Property::NamedBarrierEpoch => {
-                        findings(&report.named_barrier_epoch, |v| epoch_violation(graph, v))
+                    Property::Separation => {
+                        findings(&report.separation, |v| separation_violation(graph, v))
                     }
-                    Property::MbarrierEpoch => {
-                        findings(&report.mbarrier_epoch, |v| epoch_violation(graph, v))
+                    Property::Prefixes => {
+                        findings(&report.prefixes, |v| prefix_violation(graph, v))
                     }
-                    Property::MbarrierOrdering => findings(&report.mbarrier_ordering, |v| {
-                        (
+                    Property::Conflicts => findings(&report.conflicts, race),
+                    Property::Rules => findings(&report.rules, |v| match v.second {
+                        Some(second) => (
                             format!(
-                                "phase {} of the mbarrier does not balance: {} of {} \
-                                 arrival(s), {} transaction byte(s) net",
-                                graph.generation(v.phase).index,
-                                v.arrivals,
-                                v.expected_arrivals,
-                                v.net_tx
+                                "{}: e{} is not ordered before e{} as required",
+                                v.name, v.first.0, second.0
                             ),
-                            graph
-                                .generation(v.phase)
-                                .contributions
-                                .iter()
-                                .map(|c| c.event)
-                                .collect(),
-                        )
+                            vec![v.first, second],
+                        ),
+                        None => (
+                            format!("{}: nothing follows e{} as required", v.name, v.first.0),
+                            vec![v.first],
+                        ),
                     }),
-                    Property::MemoryConflict => findings(&report.memory_conflict, |c| {
-                        (
-                            format!(
-                                "{} conflict at {} {:#x}: e{} and e{} are unordered",
-                                conflict_kind(c.kind),
-                                space_name(c.location.space),
-                                c.location.addr,
-                                c.earlier.0,
-                                c.later.0
-                            ),
-                            vec![c.earlier, c.later],
-                        )
-                    }),
-                    Property::ProxyOrder => findings(&report.proxy_order, |v| {
-                        (
-                            format!(
-                                "{} conflict at {} {:#x}: no proxy fence orders generic e{} \
-                                 before e{} ({})",
-                                conflict_kind(v.kind),
-                                space_name(v.location.space),
-                                v.location.addr,
-                                v.generic.0,
-                                v.asynchronous.0,
-                                missing_fence(v.missing)
-                            ),
-                            vec![v.generic, v.asynchronous],
-                        )
-                    }),
-                    Property::TensorOrder => findings(&report.tensor_order, |c| {
-                        (
-                            format!(
-                                "{} conflict at tmem lane {}, column {}: e{} and e{} are \
-                                 unordered",
-                                conflict_kind(c.kind),
-                                c.cell.lane,
-                                c.cell.col,
-                                c.earlier.0,
-                                c.later.0
-                            ),
-                            vec![c.earlier, c.later],
-                        )
-                    }),
-                    Property::ResourceLifetime => {
-                        findings(&report.resource_lifetime, lifetime_violation)
-                    }
-                    Property::AllocationOrder => {
-                        findings(&report.allocation_order, allocation_order_violation)
-                    }
-                    Property::AllocationPermit => {
-                        findings(&report.allocation_permit, allocation_permit_violation)
-                    }
-                    Property::MbarrierReleaseOrder => {
-                        findings(&report.mbarrier_release_order, |v| {
-                            release_order_violation(graph, v)
-                        })
-                    }
                 };
                 Json::Obj(vec![
                     ("name", Json::str(property.name())),

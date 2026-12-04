@@ -58,7 +58,7 @@ fn outcome(call: &Call) -> String {
         let report = check_graph(&record_graph(&lowered, policy, &execution));
         match report.conclusion() {
             GraphConclusion::Verified => "race free".to_string(),
-            _ => format!("{} conflicts", report.memory_conflict.violations().len()),
+            _ => format!("{} conflicts", report.conflicts.violations().len()),
         }
     };
     format!(

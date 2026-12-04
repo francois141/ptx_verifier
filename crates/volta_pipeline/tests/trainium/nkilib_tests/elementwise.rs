@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use volta_expr::SymbolicOutputs;
 use volta_graph::ExecContext;
-use volta_graph_check::domain::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
+use volta_graph_check::races::conflict::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
 use volta_graph_check::{GraphConclusion, Property, check_graph};
 use volta_trainium_analysis::frontend::parse::TileSizes;
 use volta_trainium_analysis::{
@@ -149,7 +149,7 @@ fn nkilib_foreach_linf_norm_across_tiles_is_equal_but_races_on_its_maximum_accum
     };
     assert!(deadlock.is_none());
     let failed: Vec<Property> = failed.iter().map(|summary| summary.property).collect();
-    assert_eq!(failed, [Property::MemoryConflict]);
+    assert_eq!(failed, [Property::Conflicts]);
 }
 
 /// Whether `fused_adam.py` runs `adam_kernel` or `adamw_kernel`.
@@ -279,7 +279,7 @@ fn nkilib_batch_norm_bwd_dx_phase_races_phase_1_through_released_tiles_per_tenso
         ctx => panic!("an NKI access is its instruction's: {ctx:?}"),
     };
     let conflicts: BTreeSet<(u32, u32, ConflictKind)> = report
-        .memory_conflict
+        .conflicts
         .violations()
         .iter()
         .map(|c| (instruction(c.earlier), instruction(c.later), c.kind))

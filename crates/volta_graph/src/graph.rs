@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use id_collections::IdVec;
 
 use crate::ids::{AccessId, AsyncOpId, EventId, GenerationId, SyncObjectId, ThreadIx, ValueId};
@@ -5,6 +7,7 @@ use crate::model::{
     AsyncOp, Event, ExecContext, Generation, MemAccess, Provenance, StoredValue, SyncObject,
     Terminal,
 };
+use crate::properties::{Declaration, Key, Value};
 
 /// A finished candidate-execution graph. Immutable: built only by [`crate::GraphBuilder`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +22,8 @@ pub struct EventGraph {
     /// Each thread's events in program order (an index over `events`).
     pub(crate) program_order: IdVec<ThreadIx, Vec<EventId>>,
     pub(crate) terminal: Terminal,
+    pub(crate) annotations: BTreeMap<EventId, Vec<(Key, Value)>>,
+    pub(crate) declarations: Vec<Declaration>,
 }
 
 impl EventGraph {

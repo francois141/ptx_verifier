@@ -173,10 +173,7 @@ fn an_unconfirmed_difference_is_unknown() {
 #[test]
 fn a_failed_graph_property_rejects_whatever_the_equivalence() {
     let (a, b) = (run(COPY), run(ALL_TO_ZERO));
-    assert_eq!(
-        b.graph.verdict(Property::MemoryConflict),
-        PropertyVerdict::Fail
-    );
+    assert_eq!(b.graph.verdict(Property::Conflicts), PropertyVerdict::Fail);
     let decision = decide_pair(
         &EquivalenceVerdict::Equivalent {
             checked: 4,
@@ -187,13 +184,13 @@ fn a_failed_graph_property_rejects_whatever_the_equivalence() {
     );
     assert_eq!(decision.verdict, Verdict::Reject);
     assert!(
-        decision.evidence[0].starts_with("optimized: memory-conflict freedom failed"),
+        decision.evidence[0].starts_with("optimized: data races failed"),
         "{decision:?}"
     );
 }
 
 #[test]
-fn an_mbarrier_kernel_passing_the_six_checks_is_accepted() {
+fn an_mbarrier_kernel_passing_every_stage_is_accepted() {
     let (a, b) = (run(COPY), run(THROUGH_MBARRIER));
     assert_eq!(b.graph.verdict_overall(), PropertyVerdict::Pass);
     assert_eq!(b.graph.conclusion(), GraphConclusion::Verified);

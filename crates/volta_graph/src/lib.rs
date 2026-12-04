@@ -30,6 +30,10 @@
 //! * **Terminal state** ([`Terminal`]) says whether the candidate execution completed, got
 //!   stuck (with each blocked thread's wait condition) or was aborted by the analysis; a partial
 //!   graph still validates.
+//! * **Properties and declarations** ([`Key`], [`Declaration`]): every event has intrinsic
+//!   key/value properties, and the producer may annotate more; over them it declares its ISA's
+//!   ordering rules, the events the checks leave unchecked, and the pairs its hardware performs
+//!   in order. The checks have no per-ISA knowledge beyond these declarations.
 //! * **Provenance** ([`Provenance`]) records the launch, target and the model assumptions the
 //!   producer executed under.
 
@@ -38,6 +42,7 @@ mod dump;
 mod graph;
 mod ids;
 mod model;
+mod properties;
 mod validate;
 
 pub use builder::{BarrierWait, Effect, GraphBuilder, GroupWait, OrdinaryAccess};
@@ -46,4 +51,8 @@ pub use ids::{
     AccessId, AsyncOpId, EventId, GenerationId, ProgramPoint, SyncObjectId, ThreadIx, ValueId,
 };
 pub use model::*;
+pub use properties::{
+    Agreement, Condition, Declaration, InOrder, Key, Path, Pattern, Placement, Requirement, Rule,
+    Scope, Step, TMEM_LANES, Unchecked, Value,
+};
 pub use validate::GraphDefect;
