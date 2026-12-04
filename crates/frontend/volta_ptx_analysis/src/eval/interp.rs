@@ -15,6 +15,7 @@ use crate::eval::async_bulk::{BulkStore, complete_bulk_groups};
 use crate::eval::cluster_barrier::ClusterBarrier;
 use crate::eval::cluster_launch_control::ObservedDecline;
 use crate::eval::cp_async::PendingCopy;
+use crate::eval::declarations::graph_builder;
 use crate::eval::error::{EvalError, EvalResult};
 use crate::eval::float_bits::{self, decode_packed_bits};
 use crate::eval::mbarrier::MbarrierTable;
@@ -483,7 +484,7 @@ impl<'p> Interpreter<'p> {
             barrier_counts: [None; NUM_BARRIERS],
             one_shot_waits: std::collections::HashMap::new(),
             tensor_maps,
-            graph: GraphBuilder::new(provenance),
+            graph: graph_builder(provenance),
             rec: Recording::default(),
             stats: Stats::default(),
             op_counts: [0; crate::ir::KIND_COUNT],

@@ -13,7 +13,7 @@ use std::fmt::Write;
 
 use crate::common::trainium::{parse_kernel, parse_kernel_for_call};
 use volta_graph::{Assumption, EventGraph, EventId, ExecContext, Terminal, ThreadIx};
-use volta_graph_check::domain::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
+use volta_graph_check::races::conflict::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
 use volta_graph_check::{GraphConclusion, GraphReport, check_graph};
 use volta_trainium_analysis::frontend::parse::{Constant, KernelCall, TileSizes};
 use volta_trainium_analysis::{
@@ -73,7 +73,7 @@ fn instruction(graph: &EventGraph, event: EventId) -> u32 {
 /// Each conflicting pair, as its earlier and later instruction and how they conflict.
 fn conflicts(graph: &EventGraph, report: &GraphReport) -> BTreeSet<(u32, u32, ConflictKind)> {
     report
-        .memory_conflict
+        .conflicts
         .violations()
         .iter()
         .map(|c| {
@@ -402,7 +402,7 @@ fn nki_attention_samples_verify_v10_only_when_hazards_are_tracked_by_address() {
 
     let v10 = tiled_attention("attn_fwd_v10");
     let report = check_graph(&record(&v10, BY_TENSOR));
-    assert!(!report.memory_conflict.violations().is_empty());
+    assert!(!report.conflicts.violations().is_empty());
     let graph = record(&v10, OrderingPolicy::BASELINE);
     assert_eq!(check_graph(&graph).conclusion(), GraphConclusion::Verified);
     assert!(
@@ -931,7 +931,7 @@ fn nki_verdicts_under_each_ordering_policy_match_the_table() {
             let report = check_graph(&record_graph(&probe.kernel, policy, &probe.execution));
             let cell = match report.conclusion() {
                 GraphConclusion::Verified => "ok".to_string(),
-                _ => report.memory_conflict.violations().len().to_string(),
+                _ => report.conflicts.violations().len().to_string(),
             };
             write!(table, "{cell:>6}").unwrap();
         }

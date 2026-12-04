@@ -12,8 +12,8 @@ use volta_amd_analysis::ArrayKind::{Input, Output};
 use volta_amd_analysis::OutputType::{F32, U32};
 use volta_amd_analysis::{ArrayDef, ArrayKind, Element};
 use volta_graph::AccessMode::{Read, Write};
-use volta_graph::{AsyncOpKind, EventKind, GenerationKind, Space};
-use volta_graph_check::domain::ConflictKind;
+use volta_graph::{AsyncOpKind, EventKind, Footprint, GenerationKind, Space};
+use volta_graph_check::races::conflict::ConflictKind;
 use volta_graph_check::{GraphConclusion, PropertyResult};
 
 use common::Side;
@@ -77,15 +77,15 @@ fn lds_accesses_no_wait_and_barrier_order_race() {
     ] {
         let run = run_lds_sync(kernel);
         let graph = &run.analysis.graph;
-        let pairs = run.report.memory_conflict.violations();
+        let pairs = run.report.conflicts.violations();
         assert!(
             pairs.iter().any(|c| c.kind == ConflictKind::WriteRead
-                && c.location.space == Space::Shared
+                && c.location.space() == Space::Shared
                 && common::side(graph, c.earlier) == earlier
                 && common::side(graph, c.later) == later),
             "{kernel}: expected an LDS write of {earlier:?} racing a read of {later:?}, got \
              {:?}",
-            run.report.memory_conflict
+            run.report.conflicts
         );
         assert!(
             pairs
@@ -125,15 +125,27 @@ fn ck_gemm_main_loop_lds_accesses_are_ordered() {
     }
 
     // Repeated tiles add LDS accesses while still writing the same 32 KiB of LDS.
-    let (PropertyResult::Pass(no_loop_memory), PropertyResult::Pass(main_loop_memory)) = (
-        &no_loop.report.memory_conflict,
-        &main_loop.report.memory_conflict,
-    ) else {
+    let (PropertyResult::Pass(no_loop_memory), PropertyResult::Pass(main_loop_memory)) =
+        (&no_loop.report.conflicts, &main_loop.report.conflicts)
+    else {
         panic!("both CK GEMM memory-conflict checks must pass");
     };
+    let lds_written = |run: &AmdChecked| {
+        let graph = &run.analysis.graph;
+        let bytes: BTreeSet<u64> = graph
+            .accesses()
+            .values()
+            .filter(|a| a.space == Space::Shared && a.mode == Write)
+            .flat_map(|a| match a.footprint {
+                Footprint::Bytes { addr, width } => addr..addr + u64::from(width),
+                Footprint::Tensor { .. } => 0..0,
+            })
+            .collect();
+        bytes.len()
+    };
     assert!(no_loop_memory.effects > 0);
-    assert_eq!(no_loop_memory.written_bytes, 32 * 1024);
-    assert_eq!(main_loop_memory.written_bytes, no_loop_memory.written_bytes);
+    assert_eq!(lds_written(&no_loop), 32 * 1024);
+    assert_eq!(lds_written(&main_loop), lds_written(&no_loop));
     assert!(main_loop_memory.effects > no_loop_memory.effects);
 
     // Each of the two main-loop iterations adds two workgroup barriers.
@@ -248,18 +260,14 @@ fn lds_reads_must_complete_before_the_reuse_barrier() {
     ));
     let graph = &run.analysis.graph;
     assert!(
-        run.report
-            .memory_conflict
-            .violations()
-            .iter()
-            .any(|conflict| {
-                conflict.kind == ConflictKind::ReadWrite
-                    && conflict.location.space == Space::Shared
-                    && common::side(graph, conflict.earlier) == ds(0, Read)
-                    && common::side(graph, conflict.later) == ds(1, Write)
-            }),
+        run.report.conflicts.violations().iter().any(|conflict| {
+            conflict.kind == ConflictKind::ReadWrite
+                && conflict.location.space() == Space::Shared
+                && common::side(graph, conflict.earlier) == ds(0, Read)
+                && common::side(graph, conflict.later) == ds(1, Write)
+        }),
         "expected wave 0's pending LDS read to race wave 1's overwrite: {:?}",
-        run.report.memory_conflict
+        run.report.conflicts
     );
 }
 

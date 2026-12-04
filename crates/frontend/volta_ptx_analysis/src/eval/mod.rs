@@ -8,6 +8,7 @@ mod branch;
 mod cluster_barrier;
 mod cluster_launch_control;
 mod cp_async;
+mod declarations;
 mod error;
 mod float_bits;
 mod float_fields;
