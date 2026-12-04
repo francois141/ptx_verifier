@@ -4,7 +4,8 @@
     python3 scripts/loc.py --json   # the same counts as JSON
 
 Counts the Rust, Python, JavaScript, CSS and HTML files under `crates/`, except
-the `volta_viz` viewer. Test data (`.ptx`, `.out`, `.spec`, launch JSON) and build output
+the `volta_viz` viewer. Each frontend's parsing (`src/frontend/`, and an NKI tracer),
+lowering (`src/lower/`) and IR (`src/ir/`) are components of their own. Test data (`.ptx`, `.out`, `.spec`, launch JSON) and build output
 are not code and are skipped. Every line is code, a comment or blank; code
 under a `tests/` directory, in a `tests.rs` file, in a `test_*.py` file or in
 a Rust item marked `#[cfg(test)]` is reported in its own column.
@@ -29,6 +30,14 @@ SKIPPED_DIRS = frozenset({"target", ".venv", "__pycache__", ".pytest_cache", ".g
 # Folders of `crates/` that group crates rather than being one.
 CRATE_GROUPS = frozenset({"frontend", "backend"})
 EXCLUDED_COMPONENTS = frozenset({"volta_viz"})
+FRONTEND_GROUP = "frontend"
+# Each frontend crate's stages, by the folder under the crate that holds them.
+FRONTEND_STAGES = {
+    ("src", "frontend"): "parsing",
+    ("tracer",): "parsing",
+    ("src", "lower"): "lowering",
+    ("src", "ir"): "IR",
+}
 
 
 class Language(enum.Enum):
@@ -135,8 +144,21 @@ def component_of(relative: Path) -> str:
     if parts[0] != "crates" or len(parts) <= 2:
         return parts[0]
     if parts[1] in CRATE_GROUPS and len(parts) > 3:
+        if parts[1] == FRONTEND_GROUP:
+            return f"{parts[2]} ({frontend_stage(parts[3:-1])})"
         return parts[2]
     return parts[1]
+
+
+def frontend_stage(folders: tuple[str, ...]) -> str:
+    return next(
+        (
+            stage
+            for prefix, stage in FRONTEND_STAGES.items()
+            if folders[: len(prefix)] == prefix
+        ),
+        "rest",
+    )
 
 
 def role_of(path: Path) -> Role:
