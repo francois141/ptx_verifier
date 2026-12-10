@@ -548,8 +548,9 @@ CASES = (
     bn_train_spatial("bn_train_spatial", 8, 1, 8, 8),
     bn_bwd_spatial("bn_bwd_spatial", 8, 1, 8, 8),
     bn_bwd_per_activation("bn_bwd_peract", 4, 1, 8, 8),
-    conv_bwd_bias("conv_bwd_bias", 2, 4, 7, 7),
-    conv_bwd_bias("conv_bwd_bias_k257", 2, 257, 3, 3, check="VERIFIED", assembly="conv_bwd_bias"),
+    # The final global store runs in every wave, even when their bias values agree.
+    conv_bwd_bias("conv_bwd_bias", 2, 4, 7, 7, check="REJECT"),
+    conv_bwd_bias("conv_bwd_bias_k257", 2, 257, 3, 3, check="REJECTED", assembly="conv_bwd_bias"),
     universal_transpose("transpose_nhwc_nchw", 1, 4, 2, 2),
     universal_transpose("transpose_nhwc_nchw_256", 2, 8, 4, 4, check="ABORT",
                         note=" (16 x 256 compute units)", assembly="transpose_nhwc_nchw"),

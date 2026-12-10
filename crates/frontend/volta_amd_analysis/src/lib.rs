@@ -12,8 +12,8 @@ pub use analysis::{
     AnalysisError, AnalysisResult, GridAnalysis, StoreConflict, analyze, analyze_grid,
 };
 pub use eval::{
-    ArrayDef, ArrayKind, Element, EvalError, LdsLaneAccess, LdsRace, OutputType, Terminal, WaveId,
-    WorkgroupLaunch,
+    ArrayDef, ArrayKind, Element, EvalError, GlobalRace, LdsLaneAccess, LdsRace, OutputType,
+    Terminal, WaveId, WorkgroupLaunch,
 };
 pub use ir::{
     Agpr, BinOp, BranchCondition, BufferAddress, BufferImmOffset, CmpOp, CmpPredicate,

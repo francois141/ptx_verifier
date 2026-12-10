@@ -1,5 +1,5 @@
 //! AMD gfx950 assembly: `volta_amd_analysis` runs workgroup 0 of the kernel, then the graph
-//! branch's checks run over the event graph it records (its LDS accesses, waits and barriers).
+//! branch's checks run over its global/LDS accesses, waits and barriers.
 
 use std::time::Instant;
 

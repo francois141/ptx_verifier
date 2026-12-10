@@ -609,9 +609,10 @@ CASES = (
     # pair_lane = tid ^ vecs_per_half is tid +- 24 only when 24 is a power of two.
     rope("rope_d96", 96, check="REJECT"),
     rope("rope_d96_fixed", 96, fixes=(ROPE_FIX_PAIR,), note=", the pair lane tid +- 24"),
-    moe_sorting("moe_sorting_p23_masked", True, "VERIFIED"),
+    # Each wave stores sorted_experts[0]; equal values still race across waves.
+    moe_sorting("moe_sorting_p23_masked", True, "REJECTED"),
     # No barrier between the cumsum[bid], cumsum[bid + 1] reads and cumsum[tid] = local_idx.
     moe_sorting("moe_sorting_p23", False, "REJECTED"),
-    moe_sorting("moe_sorting_p23_fixed", False, "VERIFIED", fixes=(MOE_FIX_BARRIER,),
+    moe_sorting("moe_sorting_p23_fixed", False, "REJECTED", fixes=(MOE_FIX_BARRIER,),
                 note=", a barrier before cumsum is overwritten"),
 )

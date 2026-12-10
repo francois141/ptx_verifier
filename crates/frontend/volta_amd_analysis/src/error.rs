@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::eval::LdsRace;
+use crate::eval::{GlobalRace, LdsRace};
 use crate::ir::{Agpr, Sgpr, Vgpr};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,6 +62,7 @@ pub enum EvalError {
         address: u32,
     },
     LdsRace(LdsRace),
+    GlobalRace(GlobalRace),
     PendingSgpr(Sgpr),
     PendingVgpr {
         lane: usize,
@@ -218,6 +219,7 @@ impl fmt::Display for EvalError {
                 write!(f, "LDS read at {address:#x} of a word no wave has written")
             }
             Self::LdsRace(race) => write!(f, "{race}"),
+            Self::GlobalRace(race) => write!(f, "{race}"),
             Self::PendingSgpr(reg) => write!(f, "scalar register s{} has a pending load", reg.0),
             Self::PendingVgpr { lane, reg } => {
                 write!(

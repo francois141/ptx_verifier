@@ -2,6 +2,7 @@
 //! arrays, which vector stores write.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::Arc;
 
 use volta_expr::FullOutputs;
@@ -9,8 +10,29 @@ use volta_expr::symbolic_full::{ExprArena, ExprId, StringId};
 
 use super::EvalError;
 use super::scalar::KernargBuffer;
-use super::wave::{as_f32, concrete_word};
+use super::wave::{WaveId, as_f32, concrete_word};
 use super::word::Word;
+use crate::ir::InstrId;
+
+/// Unordered, overlapping stores by two lanes of one global-memory instruction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GlobalRace {
+    pub address: u64,
+    pub wave: WaveId,
+    pub pc: InstrId,
+    pub lanes: [usize; 2],
+    pub workgroup: usize,
+}
+
+impl fmt::Display for GlobalRace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "global memory race at {:#x}: wave {} lanes {} and {} both write it at instruction {}, in no specified order",
+            self.address, self.wave.0, self.lanes[0], self.lanes[1], self.pc.0
+        )
+    }
+}
 
 /// How each 32-bit output element is interpreted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,7 +257,7 @@ impl GlobalMemory {
     }
 
     /// Interpret a stored word according to the output's elements and record their
-    /// mathematical values. Output elements cannot be loaded; a later store replaces them.
+    /// mathematical values. A later store replaces them in this candidate execution.
     pub fn store_dword(
         &mut self,
         address: u64,

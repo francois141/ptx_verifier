@@ -176,6 +176,7 @@ impl<'a> Interpreter<'a> {
             .instructions
             .get(pc)
             .ok_or(EvalError::MissingEndPgm)?;
+        let global_op = self.record_global_issue(wave, pc, instruction)?;
         let mut next = InstrId(pc.0 + 1);
         match instruction {
             LoweredInstr::EndPgm => {
@@ -274,6 +275,17 @@ impl<'a> Interpreter<'a> {
             | LoweredInstr::GlobalStoreShort { .. }
             | LoweredInstr::BufferLoad { .. }
             | LoweredInstr::BufferStore { .. } => self.execute_guarded(wave, instruction)?,
+        }
+        if let Some(op) = global_op {
+            if matches!(instruction, LoweredInstr::ScalarLoad { .. }) {
+                match self.waves[wave].lgkm_in_flight.back_mut() {
+                    Some(LgkmInFlight::Scalar { op: recorded, .. }) => *recorded = Some(op),
+                    _ => unreachable!("a scalar load counted one LGKM operation"),
+                }
+            } else {
+                let lanes = self.waves[wave].exec;
+                self.waves[wave].registers.attach_vm_op(lanes, op);
+            }
         }
         self.waves[wave].pc = next;
         Ok(())
@@ -563,7 +575,10 @@ impl<'a> Interpreter<'a> {
                     state.registers.finish_ds_load(&dst, lanes);
                     ds_ops.push(op);
                 }
-                LgkmInFlight::Scalar { dst } => state.registers.finish_scalar_load(&dst),
+                LgkmInFlight::Scalar { dst, op } => {
+                    state.registers.finish_scalar_load(&dst);
+                    ds_ops.extend(op);
+                }
             }
         }
         self.record_lgkm_wait(wave, pc, outstanding, &ds_ops);

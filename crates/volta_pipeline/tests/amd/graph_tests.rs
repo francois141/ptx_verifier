@@ -24,6 +24,310 @@ use common::amd::{
     rmsnorm_arrays,
 };
 
+pub(super) fn run_global_memory(
+    kernel: &str,
+    workitems: u32,
+    element: Element,
+    input_len: u64,
+    output_len: u64,
+) -> AmdChecked {
+    let arrays = [
+        ArrayDef {
+            name: "a".into(),
+            base: 0x10000,
+            len: input_len,
+            kind: Input,
+            element,
+        },
+        ArrayDef {
+            name: "out".into(),
+            base: 0x20000,
+            len: output_len,
+            kind: Output(F32),
+            element,
+        },
+    ];
+    let kernarg: Vec<u8> = arrays
+        .iter()
+        .flat_map(|array| array.base.to_le_bytes())
+        .collect();
+    check_amd(
+        "check_failure/global_memory.s",
+        amd_fixture!("check_failure/global_memory"),
+        kernel,
+        workitems,
+        &kernarg,
+        &arrays,
+    )
+}
+
+#[test]
+fn global_memory_cross_wave_stores_race_for_global_buffer_and_half_words() {
+    for (kernel, element, input_len) in [
+        ("ww_race", Element::Word, 128),
+        ("same_log", Element::Word, 128),
+        ("buffer_ww_race", Element::Word, 128),
+        ("short_ww_race", Element::Bf16, 128),
+        ("buffer_short_ww_race", Element::Bf16, 128),
+    ] {
+        let run = run_global_memory(kernel, 128, element, input_len, 64);
+        assert_eq!(
+            run.analysis.terminal,
+            volta_amd_analysis::Terminal::Completed,
+            "{kernel}"
+        );
+        run.analysis.graph.validate().unwrap();
+        let conflicts = run.report.conflicts.violations();
+        assert!(
+            conflicts.iter().any(|race| {
+                race.kind == ConflictKind::WriteWrite
+                    && race.location.space() == Space::Global
+                    && common::side(&run.analysis.graph, race.earlier).thread == 0
+                    && common::side(&run.analysis.graph, race.later).thread == 1
+            }),
+            "{kernel}: {conflicts:?}"
+        );
+        assert!(
+            matches!(run.report.conclusion(), GraphConclusion::Rejected { .. }),
+            "{kernel}"
+        );
+    }
+}
+
+#[test]
+fn global_memory_disjoint_words_and_adjacent_halves_verify() {
+    for (kernel, element) in [
+        ("disjoint", Element::Word),
+        ("disjoint_halves", Element::Bf16),
+    ] {
+        let run = run_global_memory(kernel, 128, element, 128, 128);
+        assert_eq!(
+            run.report.conclusion(),
+            GraphConclusion::Verified,
+            "{kernel}"
+        );
+        assert!(
+            !run.analysis
+                .graph
+                .provenance()
+                .assumptions
+                .contains(&volta_graph::Assumption::SharedMemoryOnly)
+        );
+        let accesses: Vec<_> = run
+            .analysis
+            .graph
+            .accesses()
+            .values()
+            .filter(|access| access.space == Space::Global)
+            .collect();
+        assert_eq!(
+            accesses.iter().filter(|access| access.mode == Read).count(),
+            128
+        );
+        assert_eq!(
+            accesses
+                .iter()
+                .filter(|access| access.mode == Write)
+                .count(),
+            128
+        );
+        let expected_width = match element {
+            Element::Word => 4,
+            Element::Bf16 => 2,
+        };
+        assert!(accesses.iter().all(|access| matches!(access.footprint, Footprint::Bytes { width, .. } if width == expected_width)));
+        assert_eq!(run.verified_outputs().outputs[0].1.len(), 128);
+    }
+}
+
+#[test]
+fn global_memory_barrier_needs_the_wait_that_completes_its_accesses() {
+    for kernel in [
+        "barrier_without_vm_wait",
+        "scalar_without_vm_wait",
+        "lds_source_without_vm_wait",
+    ] {
+        let run = run_global_memory(kernel, 128, Element::Word, 128, 128);
+        assert_eq!(
+            run.analysis.terminal,
+            volta_amd_analysis::Terminal::Completed,
+            "{kernel}"
+        );
+        assert!(
+            run.report.conflicts.violations().iter().any(|race| {
+                race.kind == ConflictKind::WriteRead && race.location.space() == Space::Global
+            }),
+            "{kernel}: {:?}",
+            run.report.conflicts
+        );
+        assert!(
+            matches!(run.report.conclusion(), GraphConclusion::Rejected { .. }),
+            "{kernel}"
+        );
+    }
+    for kernel in [
+        "wait_and_barrier",
+        "scalar_wait_and_barrier",
+        "lds_source_wait_and_barrier",
+    ] {
+        let run = run_global_memory(kernel, 128, Element::Word, 128, 128);
+        assert_eq!(
+            run.report.conclusion(),
+            GraphConclusion::Verified,
+            "{kernel}: {:?}",
+            run.report.conflicts
+        );
+    }
+}
+
+#[test]
+fn global_memory_sources_include_scalar_and_buffer_to_lds_reads() {
+    for (kernel, kind, expected) in [
+        ("scalar_wait_and_barrier", AsyncOpKind::ScalarMemory, 2),
+        ("lds_source_wait_and_barrier", AsyncOpKind::LdsLoad, 128),
+    ] {
+        let run = run_global_memory(kernel, 128, Element::Word, 128, 128);
+        let graph = &run.analysis.graph;
+        let reads = graph.events().iter().filter(|(event, item)| {
+            matches!(item.kind, EventKind::Access(access) if graph.access(access).space == Space::Global)
+                && common::side(graph, *event) == Side::effect(common::side(graph, *event).thread, Read, kind)
+        }).count();
+        assert_eq!(reads, expected, "{kernel}");
+    }
+}
+
+#[test]
+fn global_memory_outside_buffer_and_inactive_lanes_have_no_effect() {
+    let outside = run_global_memory("outside_buffer", 64, Element::Word, 64, 64);
+    assert_eq!(outside.report.conclusion(), GraphConclusion::Verified);
+    assert!(
+        outside
+            .analysis
+            .graph
+            .accesses()
+            .values()
+            .all(|access| access.space != Space::Global)
+    );
+    let inactive = run_global_memory("inactive_lanes", 64, Element::Word, 64, 1);
+    assert_eq!(inactive.report.conclusion(), GraphConclusion::Verified);
+    assert_eq!(
+        inactive
+            .analysis
+            .graph
+            .accesses()
+            .values()
+            .filter(|access| access.space == Space::Global)
+            .count(),
+        2
+    );
+    assert_eq!(inactive.verified_outputs().outputs[0].1.len(), 1);
+}
+
+#[test]
+fn global_memory_same_wave_vmem_returns_in_issue_order() {
+    for kernel in ["same_wave_reuse", "same_wave_buffer_lds"] {
+        let run = run_global_memory(kernel, 64, Element::Word, 64, 64);
+        assert_eq!(
+            run.report.conclusion(),
+            GraphConclusion::Verified,
+            "{kernel}: {:?}",
+            run.report.conflicts
+        );
+        assert_eq!(run.verified_outputs().outputs[0].1.len(), 64);
+    }
+    let scalar = run_global_memory("scalar_without_vm_wait", 64, Element::Word, 64, 64);
+    assert!(matches!(
+        scalar.report.conclusion(),
+        GraphConclusion::Rejected { .. }
+    ));
+    assert!(
+        scalar
+            .report
+            .conflicts
+            .violations()
+            .iter()
+            .any(|race| race.kind == ConflictKind::WriteRead
+                && race.location.space() == Space::Global)
+    );
+}
+
+#[test]
+fn global_memory_duplicate_stores_compare_the_selected_half_only() {
+    let run = run_global_memory("same_high_half", 64, Element::Bf16, 128, 2);
+    assert_eq!(
+        run.report.conclusion(),
+        GraphConclusion::Verified,
+        "{:?}",
+        run.analysis.terminal
+    );
+    assert_eq!(run.verified_outputs().outputs[0].1.len(), 1);
+}
+
+#[test]
+fn global_memory_duplicate_stores_prove_separately_built_and_deep_expressions() {
+    for kernel in ["same_log", "deep_commuted"] {
+        let run = run_global_memory(kernel, 64, Element::Word, 64, 1);
+        assert_eq!(
+            run.analysis.terminal,
+            volta_amd_analysis::Terminal::Completed
+        );
+        assert_eq!(
+            run.report.conclusion(),
+            GraphConclusion::Verified,
+            "{kernel}: {:?}",
+            run.analysis.terminal
+        );
+        assert_eq!(run.verified_outputs().outputs[0].1.len(), 1);
+    }
+}
+
+#[test]
+fn global_memory_duplicate_pairs_and_selected_halves_prove_their_actual_components() {
+    use volta_expr::symbolic_full::{ExprArena, Type, Width};
+
+    let run = run_global_memory("same_pair_and_selected_halves", 64, Element::Bf16, 128, 4);
+    assert_eq!(
+        run.report.conclusion(),
+        GraphConclusion::Verified,
+        "{:?}",
+        run.analysis.terminal
+    );
+    let graph = &run.analysis.graph;
+    for (addr, width) in [(0x20000, 4), (0x20004, 2), (0x20006, 2)] {
+        assert!(graph.accesses().values().any(|access| {
+            access.space == Space::Global
+                && access.mode == Write
+                && access.footprint == Footprint::Bytes { addr, width }
+        }));
+    }
+    let mut arena = ExprArena::new();
+    let input = arena.intern_string("a");
+    let low = arena.input_element(input, 0);
+    let high = arena.input_element(input, 1);
+    let low = arena.log2(Type::Float(Width(32)), low);
+    let high = arena.log2(Type::Float(Width(32)), high);
+    let expected = volta_expr::FullOutputs {
+        arena,
+        outputs: vec![("out".into(), vec![(0, low), (1, high), (2, high), (3, low)])],
+    }
+    .lower()
+    .unwrap();
+    let actual = run.verified_outputs();
+    assert_eq!(actual.outputs[0].1.len(), 4);
+    for index in 0..4 {
+        assert!(
+            volta_equivalence::equiv::check_equivalent(
+                &actual.arena,
+                actual.element("out", index).unwrap(),
+                &expected.arena,
+                expected.element("out", index).unwrap(),
+            )
+            .unwrap(),
+            "output {index}"
+        );
+    }
+}
+
 /// Two waves over 128-word `input` and `output` arrays, the kernel's two pointer arguments.
 fn run_lds_sync(kernel: &str) -> AmdChecked {
     let arrays = [("input", 0x10000, Input), ("output", 0x20000, Output(F32))].map(

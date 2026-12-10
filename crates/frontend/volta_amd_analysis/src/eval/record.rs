@@ -1,6 +1,6 @@
 //! Recording the execution into its event graph (`volta_graph`), one graph thread per wave, in
-//! three sections: the issue of each DS instruction, the `s_waitcnt lgkmcnt` wait that completes
-//! it, and the workgroup barrier. Nothing here feeds back into execution.
+//! sections: asynchronous LDS issues, VM/LGKM waits, and the workgroup barrier. Global issues
+//! are collected in `global_record`. Nothing here feeds back into execution.
 
 use volta_graph::{
     AsyncOpId, AsyncOpKind, BarrierArrivals, BarrierWait, Effect, Footprint, GroupWait,
@@ -223,18 +223,22 @@ impl Interpreter<'_> {
 // Each buffer load to LDS is an async operation over the LDS words its active lanes write.
 
 impl Interpreter<'_> {
-    /// `wave` issues the load to LDS at `pc`: an async operation writing each active lane's
-    /// words, completed by a later `s_waitcnt vmcnt`. Its stored values are the first
+    /// `wave` issues the load to LDS at `pc`: its global reads and active lanes' LDS writes,
+    /// completed by a later `s_waitcnt vmcnt`. Its stored values are the first
     /// workgroup's, as the event graph's are for DS writes.
     pub(super) fn record_lds_load_issue(
         &mut self,
         wave: WaveId,
         pc: InstrId,
+        reads: Vec<OrdinaryAccess>,
         writes: Vec<(u32, StoredValue)>,
     ) -> AsyncOpId {
         let op = self
             .graph
             .async_issue(thread(wave), point(pc), AsyncOpKind::LdsLoad);
+        for read in reads {
+            self.record_vm_effect(op, wave, read);
+        }
         for (address, stored) in writes {
             let access = OrdinaryAccess {
                 space: Space::Shared,
@@ -246,7 +250,7 @@ impl Interpreter<'_> {
                 role: OperandRole::Plain,
                 effect: Effect::Write(stored),
             };
-            self.graph.ordinary_async_effect(op, thread(wave), access);
+            self.record_vm_effect(op, wave, access);
         }
         op
     }
@@ -273,7 +277,7 @@ impl Interpreter<'_> {
 }
 
 impl Interpreter<'_> {
-    /// `wave`'s `s_waitcnt vmcnt(outstanding)` at `pc` completed the loads to LDS `ops`.
+    /// `wave`'s `s_waitcnt vmcnt(outstanding)` at `pc` completed vector memory operations `ops`.
     pub(super) fn record_vm_wait(
         &mut self,
         wave: WaveId,

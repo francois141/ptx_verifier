@@ -23,6 +23,65 @@ use common::amd::{
 const MATMUL_SPEC: &str =
     include_str!("../../../backend/volta_equivalence/tests/specs/matmul.spec");
 
+#[test]
+fn global_memory_race_rejects_both_schedules_specifications() {
+    use volta_pipeline::frontend::AmdFrontend;
+    use volta_pipeline::{Frontend, Solver};
+    use volta_ptx_analysis::{AnalysisConfig, ParamValue};
+
+    let mut launch = AnalysisConfig::new((128, 1, 1));
+    launch.arrays = [
+        ("a", 0x10000, 128, volta_ptx_analysis::ArrayKind::Input),
+        ("out", 0x20000, 64, volta_ptx_analysis::ArrayKind::Output),
+    ]
+    .map(|(name, base, len, kind)| volta_ptx_analysis::ArrayDef {
+        name: name.into(),
+        base,
+        elem_width: 4,
+        len,
+        kind,
+    })
+    .to_vec();
+    launch.params = ["a", "out"]
+        .map(|name| ParamValue::ArrayPtr(name.into()))
+        .to_vec();
+    let solver = Solver::Canonical(EquivCheckOptions::default());
+    for expression in ["a[i + N]", "a[i]"] {
+        let parsed = volta_spec::parse_spec(&format!(
+            "dim N; dim M; array a[M]; array out[N]; out[i] = {expression};"
+        ))
+        .unwrap();
+        let spec = Spec::new(
+            &parsed,
+            &HashMap::from([("N".into(), 64), ("M".into(), 128)]),
+        )
+        .unwrap();
+        let (run, solution) = AmdFrontend
+            .solve(
+                amd_fixture!("check_failure/global_memory"),
+                Some("ww_race"),
+                launch.clone(),
+                &spec,
+                &solver,
+            )
+            .unwrap();
+        assert_eq!(
+            run.decide(&solution).verdict,
+            Verdict::Reject,
+            "{expression}"
+        );
+        if expression == "a[i + N]" {
+            assert_eq!(
+                solution.verdict(),
+                EquivalenceVerdict::Equivalent {
+                    checked: 64,
+                    total: 64
+                }
+            );
+        }
+    }
+}
+
 /// Kernel `kernel_name` of `source` (the fixture `file`) against `spec`'s `C = A @ B` at dims
 /// `[M, N, K]`, once its run verified.
 fn check_gemm(

@@ -111,6 +111,7 @@ impl Interpreter<'_> {
         address: BufferAddress,
     ) -> Result<(), EvalError> {
         let instruction = LoweredInstr::BufferLoadLds { width, address };
+        let reads = self.global_effects(wave, pc, &instruction)?;
         self.execute_each_workgroup(wave, &instruction)?;
         // The graph records the first workgroup's words, as it does for DS writes.
         self.lds.select(0);
@@ -126,7 +127,7 @@ impl Interpreter<'_> {
                     .zip(words.into_iter().map(Word::stored)),
             );
         }
-        let op = self.record_lds_load_issue(wave, pc, writes);
+        let op = self.record_lds_load_issue(wave, pc, reads, writes);
         for lane in active_lanes(exec) {
             self.waves[wave].registers.start_lds_load(lane, op);
         }

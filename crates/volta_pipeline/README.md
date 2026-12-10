@@ -58,6 +58,17 @@ only inline unit tests of their internals.
   `amd/rejected_tests.rs`: the lowering or execution error each rejected kernel must
   raise; `amd/lean_tests.rs`: the sigmoid kernel stated against its spec as a Lean
   challenge, written to `target/lean/sigmoid.lean` (`just extract-lean`).
+- `amd/graph_tests.rs` and `amd/rejected_tests.rs` cover global/buffer word and half-word
+  conflicts, overlapping lanes, scalar global loads, buffer-to-LDS sources, and the VMEM
+  waits/barriers that order them. `global_memory.s` also checks disjoint and out-of-buffer
+  accesses. The canonical-solver test rejects both winner specifications of an unordered
+  two-wave output race, including the one matching the interpreter's outputs.
+  `execution_error/global_address_end.s` checks controlled aborts before recording an
+  unrepresentable global byte-range end, and a representable high-address control.
+  Duplicate-store fixtures exercise separate Log2 nodes, six uncollapsed levels above
+  commuted operands, ordered subtraction, packed bf16 pairs and both selected halves.
+  The local typed structural proof preserves input identity and metadata; mixed storage
+  representations stay conservative, and equal cross-wave writes still race.
 - `amd/equivalence_tests.rs`: compiled AMD matmul, MFMA matmul, CK GEMM, CK attention,
   and softmax against their formulas, including negative tests. It reuses
   the AMD assembly fixtures and the equivalence crate's specifications, accounting
@@ -272,7 +283,7 @@ each kernel filed by what its tests expect:
 | folder                  | kernels |
 |-------------------------|---------|
 | `success/`              | complete (and verify, where the ISA records a graph); outputs match their `.out` |
-| `check_failure/`        | a graph check rejects them, with a typed witness (PTX only) |
+| `check_failure/`        | a graph check rejects them, with a typed witness |
 | `execution_error/`      | lowering or execution rejects them, or they deadlock |
 | `negative_equivalence/` | pairs differing in one detail (PTX only) |
 | `soundness/`            | soundness regressions (PTX only) |
