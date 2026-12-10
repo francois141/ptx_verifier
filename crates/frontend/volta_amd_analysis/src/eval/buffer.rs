@@ -19,7 +19,7 @@ struct BufferResource {
 }
 
 /// Where a lane's access lies relative to the buffer.
-enum BufferRange {
+pub(super) enum BufferRange {
     /// The global address of its first byte.
     Inside(u64),
     Outside,
@@ -70,7 +70,7 @@ impl Interpreter<'_> {
     }
 
     /// `buffer_range` for an access of `access_size` bytes.
-    fn buffer_byte_range(
+    pub(super) fn buffer_byte_range(
         &self,
         wave: WaveId,
         lane: usize,

@@ -21,7 +21,7 @@ pub(super) struct KernargBuffer<'a> {
 }
 
 impl KernargBuffer<'_> {
-    fn contains(&self, address: u64) -> bool {
+    pub(super) fn contains(&self, address: u64) -> bool {
         address
             .checked_sub(self.address)
             .is_some_and(|offset| offset < self.bytes.len() as u64)
@@ -352,7 +352,7 @@ impl Interpreter<'_> {
         };
         registers.start_scalar_load(dst, values)?;
         let dst = dst.to_vec();
-        let scalar_load = LgkmInFlight::Scalar { dst };
+        let scalar_load = LgkmInFlight::Scalar { dst, op: None };
         self.waves[wave].lgkm_in_flight.push_back(scalar_load);
         Ok(())
     }

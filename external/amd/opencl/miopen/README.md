@@ -35,7 +35,7 @@ toolchain, device libraries and what the AMD frontend learned for these kernels 
 | `MIOpenActiveBwdLite` | `sigmoid_bwd` | logistic gradient | ACCEPT |
 | `OpTensorFwdBias` | `bias_add` | A [2, 4, 16, 16] + B [1, 4, 1, 1], workgroup 0's plane | ACCEPT |
 | `OpTensorLeadingOnes` | `leading_ones_mul` | A [2, 3, 8, 8] * B [2, 1, 1, 1], image 0 | ACCEPT |
-| `MIOpenConvBwdB` | `conv_bwd_bias`, `conv_bwd_bias_k257` | dy [2, 4, 7, 7] (a 1-element tail per map); [2, 257, 3, 3], two channels per workgroup, graph checks only | ACCEPT, VERIFIED |
+| `MIOpenConvBwdB` | `conv_bwd_bias`, `conv_bwd_bias_k257` | dy [2, 4, 7, 7] (a 1-element tail per map); [2, 257, 3, 3], two channels per workgroup, graph checks only | REJECT, REJECTED |
 | `UniversalTranspose` | `transpose_nhwc_nchw` | NHWC [1, 4, 2, 2] to NCHW, 256 work-items | ACCEPT |
 | `SubTensorOpWithSubTensor2d` | `copy_tensor` | `miopenCopyTensor`, a [6, 10] view of a [6, 16] buffer | ACCEPT |
 | `SubTensorOpWithTransform2d` | `transform_tensor` | `miopenTransformTensor`, y = 0.5 x from the same view | ACCEPT |
@@ -44,6 +44,7 @@ toolchain, device libraries and what the AMD frontend learned for these kernels 
 
 | Case (fixed twin) | Bug | What Volta reports |
 |---|---|---|
+| `conv_bwd_bias`, `conv_bwd_bias_k257` (no fixed twin) | After the LDS reduction, the kernel restores EXEC and every wave stores to the same `db[channel]` word. The preceding LDS barrier does not order these later ordinary global stores; equal bias values do not exempt writes by different waves. | REJECT / REJECTED: cross-wave global write/write conflicts on the same 4-byte bias element |
 | `softmax_pixels_race`, `softmax_bwd_rows_race` (`_fixed`) | The CSR-Vector loop of `SoftmaxForward` and `SoftmaxBackward` (`MIOpenSoftmax.cl`, the `NUM_BATCH == 1` path) reads the reduced value from `l_helper[0]` and starts the next vector with `l_helper[lid] = ...` with no barrier between. When a workgroup handles two vectors (more than 20480 vectors of 256 or more elements: channel-mode forward over a 256-class 144 x 144 map, or any backward), wave 0 can overwrite `l_helper[0]` with its next-vector partial before the other waves read the sum, which they then normalize by. Fix: a barrier closing each iteration (`MIOpenConvBwdBias.cl`'s loop already has one). | REJECTED: 192 LDS write/read conflicts on `l_helper[0]`; with the fix VERIFIED |
 | `transpose_nhwc_nchw_256` (`_fixed`) | `UniversalTransposeSolver` (`transposing_solver.hpp`) launches one workgroup of 16 x min(elements, compute units) work-items: 4096 on an MI355X (256 CUs) from 256 elements, past the hardware's 1024 and the 256 of the kernel's code object (`.max_flat_workgroup_size`). It is the transpose of the transposing pooling solvers, which serve every NHWC pooling forward. Fix: launch at most 256; the kernel's loop strides by the local size. | launch rejected; with 256 work-items ACCEPT |
 

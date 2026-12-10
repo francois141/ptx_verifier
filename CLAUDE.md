@@ -334,6 +334,8 @@ crate-level docs in `lib.rs` are the contract.
   the fresh object (the ISA's "immediately preceding phase") resumes from it.
 - `AsyncOp`: issuer, issue event, effects, completion, tentative `tracking`
   generations (an mbarrier phase, a wait collective, a wait-group).
+  AMD `VectorMemory`/`ScalarMemory` hold global effects completed through VM/LGKM waits;
+  `LdsLoad` holds its global source reads and LDS writes.
 - `Terminal`: `Completed`, `Stuck` (each blocked thread's wait condition and
   state) or `Aborted` (partial graph; its `AbortCause` is `Unsupported` for
   behavior the producer does not model, else `Error`). `Provenance`: launch, targets,
@@ -552,7 +554,7 @@ values. Pending scalar destinations reject reads and writes until a zero LGKM wa
 `ds_bpermute_b32` gathers source register values across the wave before changing any
 of its destinations; results use the existing LGKM completion tracking.
 `ArrayDef` marks each global-memory array `Input` or `Output(OutputType)`. Inputs
-are read-only and outputs cannot be loaded. Global and buffer stores interpret
+are read-only; a workgroup can load an output word it has written in full. Global and buffer stores interpret
 `F32` outputs as mathematical reals and require concrete words for `U32` outputs;
 invalid values abort at the store. `analyze` returns a completed run's written
 output elements as `SymbolicOutputs` and none for an aborted run.
@@ -562,6 +564,22 @@ as may the `saveexec` and `wrexec` operations (`ExecOp64`, sharing `scalar_op64`
 is rejected. Vector, memory and LDS instructions run in
 the active lanes only, a comparison or carry mask has a clear bit for each inactive lane, and
 a DS read's destinations complete only in the lanes that ran it.
+`eval/global_record.rs` collects all workgroups' global byte footprints before register updates,
+outside speculative per-workgroup execution. Global/buffer operations, including half-word
+forms, use VM async effects; scalar global loads use LGKM ones; out-of-buffer accesses have no
+global effect. Loads to LDS include their global source. A common VMEM annotation declares
+issue ordering across vector and buffer-to-LDS operations (CDNA4 §4.4), not scalar loads.
+Overlapping different-lane stores in one instruction raise `GlobalRace` unless their stored
+values agree, comparing only the selected half for 16-bit stores. Barriers do not drain VMEM.
+`eval/global_value.rs` proves duplicate global stores by complete typed DAG keys and an
+iterative memo scoped to that instruction and workgroup. Only add/mul/min/max commute; input
+indices, symbols, ordered operands and other metadata remain distinct. The proof is conservative
+for mixed scalar/packed representations and raw float bits versus real expressions; it does not
+exempt equal writes by different waves or change shared arithmetic readings.
+Global byte footprints require a representable `u64` exclusive end before graph insertion;
+word, half-word, tuple and scalar boundary regressions also check the aborted graph prefix.
+The global fixture also checks separately built Log2 stores, six uncollapsed multiply levels
+above swapped operands, ordered subtraction and packed/selected-half duplicate stores.
 Integer and bitwise operations require concrete words because
 symbolic values are floats and do not represent bit patterns, so integer arithmetic and
 sign-mask tricks on symbolic values are rejected; floating-point arithmetic and transfers,
@@ -601,6 +619,8 @@ full EXEC) and buffer loads to LDS (`lds`, at `M0[17:0] + 4 * words * lane`, rec
 `AsyncOpKind::LdsLoad` and completed by `s_waitcnt vmcnt`) are modeled; buffer addresses take an
 SGPR scalar offset. `external/amd/flydsl/` holds FlyDSL's gfx950 flash attention (`extract.py`
 compiles it in Docker), checked by `external/amd/verify.py`.
+Its P23 masked and barrier-fixed cases reject for cross-wave global writes to
+`sorted_experts[0]`; the existing barrier fix removes only the LDS race.
 Kernel tests in `volta_pipeline/tests/amd/accepted_tests.rs` run each assembly fixture
 `volta_pipeline/tests/amd/success/<name>.s` through `analyze` (`common::amd::check_run`)
 and, once its graph concludes `Verified`, compare its symbolic outputs with `<name>.out`
@@ -1254,6 +1274,11 @@ equivalence comparisons, the Lean challenge, and the grid tests' individual work
 `amd/graph_tests.rs` checks LDS reuse and pending-read races, and requires the snapshot helper
 to reject a completed kernel with an LDS race. `just amd` runs the accepted, rejected and
 equivalence suites; the full `amd_tests` target also runs graph, grid and Lean tests.
+The `global_memory` graph/rejection tests cover cross-wave and intra-instruction global/buffer
+races, exact half-word footprints, output/scalar reads and buffer-to-LDS sources, waits/barriers,
+inactive lanes and buffer bounds; its canonical test rejects both specifications of the race's
+possible winning wave. The grid's shared graph records all global footprints under its common
+control flow but gives no cross-workgroup ordering guarantee; duplicate outputs remain separate.
 `trainium/graph_tests.rs` checks NKI graphs under `BASELINE` unless a test names another
 policy: fixtures whose tiles are written once or rewritten after their readers, and the
 attention samples v1 to v10, verify; each race fixture in `trainium/check_failure/` fails

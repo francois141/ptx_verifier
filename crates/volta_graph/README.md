@@ -13,6 +13,11 @@ relation. Each check decides for itself which edges order which events.
 `SingleWorkgroupAnalyzed` records the selected AMD workgroup ID; the graph does not cover
 interactions with other workgroups, even when the launch grid contains more than one.
 
+AMD global effects use `AsyncOpKind::VectorMemory` or `ScalarMemory`, completed by VM or LGKM
+waits respectively. A buffer load to LDS records both its global source and shared destination
+in its existing `LdsLoad` operation. The AMD producer declares the common VMEM issue ordering;
+the graph checks do not infer it from the operation kinds.
+
 ```
 src/
 ├── ids.rs       typed indices (EventId, ThreadIx, AccessId, GenerationId, ...)

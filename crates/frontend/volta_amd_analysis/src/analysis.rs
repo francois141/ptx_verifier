@@ -54,9 +54,8 @@ pub struct AnalysisResult {
     pub terminal: Terminal,
     /// Written output values; absent if execution aborted.
     pub symbolic_outputs: Option<FullOutputs>,
-    /// The execution's event graph, one thread per wave: its LDS accesses as DS operations that
-    /// `s_waitcnt lgkmcnt` completes, its `s_barrier` generations and its exits. Global memory
-    /// accesses are not recorded.
+    /// The execution's event graph: global/LDS accesses and asynchronous completions,
+    /// workgroup barriers and wave exits, with one graph thread per wave.
     pub graph: EventGraph,
     /// An aborted run's arena, which `symbolic_outputs` holds for a completed one.
     aborted_arena: Option<ExprArena>,
@@ -218,7 +217,6 @@ fn provenance(kernel: &Kernel, lowered: &LoweredKernel, launch: &WorkgroupLaunch
             },
             Assumption::ExitedThreadsArrive,
             Assumption::EagerAsyncData,
-            Assumption::SharedMemoryOnly,
         ],
         instructions,
     }

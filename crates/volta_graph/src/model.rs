@@ -496,7 +496,11 @@ pub enum AsyncOpKind {
     /// LDS performs one wave's DS instructions in issue order: each one's effects follow those
     /// of the wave's earlier ones, and its completion implies theirs.
     Ds,
-    /// An AMD buffer load to LDS: its LDS writes, completed by its wave's `s_waitcnt vmcnt`.
+    /// An AMD vector global/buffer instruction, completed by `s_waitcnt vmcnt`.
+    VectorMemory,
+    /// An AMD scalar global load, completed by `s_waitcnt lgkmcnt(0)`.
+    ScalarMemory,
+    /// An AMD buffer load to LDS: its global reads and LDS writes, completed by `s_waitcnt vmcnt`.
     /// Unlike DS instructions, nothing orders it with the wave's DS accesses but that wait.
     LdsLoad,
 }
@@ -516,6 +520,8 @@ impl AsyncOpKind {
             AsyncOpKind::Tcgen05St => "tcgen05.st",
             AsyncOpKind::WgmmaMma { .. } => "wgmma.mma_async",
             AsyncOpKind::Ds => "ds",
+            AsyncOpKind::VectorMemory => "vector memory",
+            AsyncOpKind::ScalarMemory => "scalar memory",
             AsyncOpKind::LdsLoad => "buffer_load (to LDS)",
         }
     }

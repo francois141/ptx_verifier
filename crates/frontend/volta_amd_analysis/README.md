@@ -25,9 +25,11 @@ workgroup's concrete words and real expressions in its registers and LDS. Instru
 read differing values run once per workgroup, using the same evaluators as `analyze`.
 Different branch outcomes, active lanes or LDS access addresses abort the run with
 `DependsOnWorkgroup`.
-The shared event graph records the LDS accesses and synchronization common to every workgroup;
-written output values are exported separately for each workgroup. Duplicate output stores
-across workgroups are reported separately from the LDS graph checks.
+The shared event graph records the LDS accesses and synchronization common to every workgroup,
+plus every workgroup's global byte footprints. It checks conflicts within each workgroup's
+shared control flow; it does not establish cross-workgroup ordering. Written output values are
+exported separately for each workgroup, and duplicate output stores across workgroups are reported
+separately from the graph checks.
 Disabled ID axes consume no SGPR. Work-items are ordered
 with X advancing first, then Y, then Z, following
 [AMD's execution model](https://rocm.docs.amd.com/projects/HIP/en/latest/understand/programming_model.html#hierarchical-thread-model).
@@ -78,7 +80,7 @@ layout: `Word`, one 32-bit word per element, or `Bf16`, two bf16 reals per word,
 address in the low half (a bf16 output must be `F32`). Output
 stores decode `F32` constants into mathematical reals and preserve existing real
 expressions; `U32` outputs require concrete 32-bit words. Invalid values abort at
-the store. Outputs cannot be loaded. On completion, `AnalysisResult.symbolic_outputs`
+the store. A workgroup can load an output word it has already written in full. On completion, `AnalysisResult.symbolic_outputs`
 holds the interpreted values that execution wrote; an aborted run has none.
 
 A VGPR or LDS word (`eval::word::Word`) holds one value or two bf16 halves, each an exact
@@ -94,6 +96,23 @@ words to LDS at `M0[17:0] + 4 * words * lane` (§9.1.9); the event graph records
 `AsyncOpKind::LdsLoad`, completed by the `s_waitcnt vmcnt` that drains it from every lane.
 Buffer addresses add an SGPR or inline scalar offset. `s_setprio` is a no-op; `expcnt` waits
 are ignored, since no modeled instruction exports.
+
+Global and buffer accesses, including 16-bit forms and the global source of a load to LDS,
+record their actual byte footprints in `Space::Global`. Out-of-buffer accesses record no global
+effect. Vector operations complete through `vmcnt`; scalar global loads through `lgkmcnt(0)`.
+Kernel-argument scalar loads remain read-only launch data. A wave's VMEM operations return in
+issue order (CDNA4 §4.4), including loads to LDS; scalar memory is not given that order.
+`s_barrier` alone does not complete pending memory operations (§12.5). Stores by different lanes
+of one instruction to overlapping bytes raise `EvalError::GlobalRace` unless they store the same
+value; 16-bit stores compare only the selected half. Duplicate global stores use a local,
+iterative proof over complete typed expression DAGs, including separately built logarithms
+and deeply commuted sums/products. Keys preserve input indices, symbol identity and operation
+metadata; only add, multiply, min and max permit operand exchange. The memo lasts one store
+instruction in one workgroup, and cross-wave equal-value writes still conflict.
+This is a structural proof, not a complete semantic equality procedure: mixed scalar/packed
+representations and raw float bits versus real expressions remain conservatively distinct.
+Global footprints require an exclusive byte end representable in `u64`, matching launch regions;
+an access ending beyond that limit aborts before it enters the event graph.
 
 Supported operand forms follow the [CDNA4 ISA](https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna4-instruction-set-architecture.pdf)
 (§6.2, §12.6, §12.7, §12.10, §12.11, §12.12); scalar addressing and completion follow §8.2–8.3. Operand checks
@@ -141,6 +160,18 @@ a grid run over all its workgroups must match a run of each workgroup alone and 
 duplicate stores. It also checks integer data through LDS and lane exchange, uniform branch
 outcomes with different VCC masks, and rejection of varying LDS addresses and NaN operands.
 `amd/rejected_tests.rs` instead requires a specific lowering or execution error.
+`check_failure/global_memory.s` exercises global/buffer races across waves and overlapping lanes,
+16-bit footprints and selected halves, output reads, scalar reads, buffer-to-LDS sources, inactive
+lanes, out-of-buffer accesses, and waited/barrier controls. Its canonical-solver regression rejects
+both possible winner specifications of the two-wave write-write race, even when the interpreted
+outputs match one of them.
+Its duplicate-store regressions also check independently built logarithms, six levels above a
+commuted sum, ordered subtraction, packed bf16 pairs and both selected halves. Distinct input
+indices or swapped packed halves still reject, as do equal logarithms written by two waves.
+`execution_error/global_address_end.s` covers word, half-word, tuple and scalar accesses whose
+exclusive end is `2^64`, including graph checking of their controlled aborted prefixes.
+The external FlyDSL P23 masked and barrier-fixed cases reject for global write/write races
+on `sorted_experts[0]`; the unmasked kernel's barrier fix addresses its earlier LDS race only.
 Specification comparisons live in `amd/equivalence_tests.rs`, each kernel's graph
 concluding `Verified` first; CK RMSNorm (`ck_rmsnorm2d`) is checked there and in
 `amd/graph_tests.rs`, without a snapshot of its outputs, and CK average pooling

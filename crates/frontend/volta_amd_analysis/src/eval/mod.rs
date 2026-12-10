@@ -7,6 +7,8 @@ mod declarations;
 mod divergence;
 mod ds;
 mod global;
+mod global_record;
+mod global_value;
 mod grid;
 mod interp;
 mod launch;
@@ -20,7 +22,7 @@ mod word;
 mod word_select;
 
 pub use crate::error::EvalError;
-pub use global::{ArrayDef, ArrayKind, Element, OutputType};
+pub use global::{ArrayDef, ArrayKind, Element, GlobalRace, OutputType};
 pub(crate) use grid::workgroup_outputs;
 pub(crate) use interp::Interpreter;
 pub use interp::Terminal;

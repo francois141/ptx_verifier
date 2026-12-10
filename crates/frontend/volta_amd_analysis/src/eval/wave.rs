@@ -76,7 +76,10 @@ pub(crate) enum LgkmInFlight {
         lanes: u64,
     },
     /// A scalar load.
-    Scalar { dst: Vec<Sgpr> },
+    Scalar {
+        dst: Vec<Sgpr>,
+        op: Option<AsyncOpId>,
+    },
 }
 
 /// A register's value; a pending value is a load's result, which the wave may neither read nor
@@ -206,9 +209,18 @@ struct LaneRegisters {
 /// counts in `vmcnt` too (CDNA4 ISA §4.4) and whose completion writes nothing.
 #[derive(Debug, Clone, PartialEq)]
 enum VmLoad {
-    Registers(Vec<Vgpr>),
+    Registers(Vec<Vgpr>, Option<AsyncOpId>),
     Lds(AsyncOpId),
-    Store,
+    Store(Option<AsyncOpId>),
+}
+
+impl VmLoad {
+    fn op(&self) -> Option<AsyncOpId> {
+        match self {
+            Self::Registers(_, op) | Self::Store(op) => *op,
+            Self::Lds(op) => Some(*op),
+        }
+    }
 }
 
 // Initialize the wave with all registers unwritten.
@@ -1327,7 +1339,7 @@ impl WaveRegisters {
             self.set_vector(lane, reg, VectorValue::Word(RegValue::Pending(value)));
         }
         if counter == LoadCounter::Vm {
-            self.count_vm_load(lane, VmLoad::Registers(dst.to_vec()));
+            self.count_vm_load(lane, VmLoad::Registers(dst.to_vec(), None));
         }
         Ok(())
     }
@@ -1339,7 +1351,19 @@ impl WaveRegisters {
 
     /// Count `lane`'s vector store among its `vmcnt` operations.
     pub(super) fn count_vm_store(&mut self, lane: usize) {
-        self.count_vm_load(lane, VmLoad::Store);
+        self.count_vm_load(lane, VmLoad::Store(None));
+    }
+
+    /// Associate the just-issued memory instruction with the operation each active lane counted.
+    pub(super) fn attach_vm_op(&mut self, lanes: u64, op: AsyncOpId) {
+        for lane in active_lanes(lanes) {
+            match self.vector[lane].pending_loads.back_mut() {
+                Some(VmLoad::Registers(_, recorded) | VmLoad::Store(recorded)) => {
+                    *recorded = Some(op)
+                }
+                _ => unreachable!("a global instruction counted one operation per active lane"),
+            }
+        }
     }
 
     fn count_vm_load(&mut self, lane: usize, load: VmLoad) {
@@ -1384,11 +1408,11 @@ impl WaveRegisters {
     }
 
     /// Wait until at most `outstanding` `vmcnt` operations are in flight per lane, returning the
-    /// loads to LDS this completed in every lane, in issue order. Operations complete in issue
+    /// memory operations this completed in every lane, in issue order. Operations complete in issue
     /// order, so the most recent stay pending; not counting the ones EXEC kept from a lane keeps
     /// more pending than the hardware does.
     pub(super) fn finish_vm_loads(&mut self, outstanding: usize) -> Vec<AsyncOpId> {
-        let mut lds_loads = Vec::new();
+        let mut operations = Vec::new();
         for lane in 0..self.vector.len() {
             let completed: Vec<VmLoad> = match self.vector.get_mut(lane) {
                 Some(registers) => {
@@ -1398,29 +1422,29 @@ impl WaveRegisters {
                 None => Vec::new(),
             };
             for load in completed {
+                if let Some(op) = load.op()
+                    && !operations.contains(&op)
+                {
+                    operations.push(op);
+                }
                 match load {
-                    VmLoad::Registers(dst) => {
+                    VmLoad::Registers(dst, _) => {
                         for reg in dst {
                             self.finish_slot(vector_slot(lane, reg));
                         }
                     }
-                    VmLoad::Lds(op) => {
-                        if !lds_loads.contains(&op) {
-                            lds_loads.push(op);
-                        }
-                    }
-                    VmLoad::Store => {}
+                    VmLoad::Lds(_) | VmLoad::Store(_) => {}
                 }
             }
         }
         let still_pending = |op: AsyncOpId| {
             self.vector
                 .iter()
-                .any(|lane| lane.pending_loads.contains(&VmLoad::Lds(op)))
+                .any(|lane| lane.pending_loads.iter().any(|load| load.op() == Some(op)))
         };
-        lds_loads.retain(|&op| !still_pending(op));
-        lds_loads.sort();
-        lds_loads
+        operations.retain(|&op| !still_pending(op));
+        operations.sort();
+        operations
     }
 
     /// A completed DS read or lane exchange makes `dst` readable in `lanes`, the lanes that ran
