@@ -63,7 +63,10 @@ time for bounded memory. One warm FlashAttention row can retain several GiB.
 Evaluates both DAGs in f64 at seeded random inputs. It confirms an EQUIV or DIFF
 claim (`--verify-numeric`). The pipeline treats a claimed difference as a
 refutation only when the oracle separates the two sides. Agreement at random
-points means equality almost surely for this fragment (Schwartz-Zippel).
+points means equality almost surely for this fragment (Schwartz-Zippel). Symbols are reals,
+which have no bits: a bitwise operation on a non-integer value is `NumericError::BitwiseOnReal`,
+so it neither confirms a difference (the element stays unproven, not refuted) nor refutes a
+proved equality.
 
 ## VC dumps (`vc_dump.rs`)
 

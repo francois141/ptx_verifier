@@ -11,12 +11,21 @@ use volta_expr::{ExprArena, ExprId, ExprNode, SymbolRef};
 pub enum NumericError {
     /// An `Undefined`/`Discarded` value was reached.
     Undefined,
+    /// A bitwise operation reached a value that is no integer: symbols are reals in [-1, 1),
+    /// which have no bits, so no value the oracle could give it means anything.
+    BitwiseOnReal,
 }
 
 impl std::fmt::Display for NumericError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Undefined => write!(f, "numeric evaluation reached an undefined value"),
+            Self::BitwiseOnReal => {
+                write!(
+                    f,
+                    "numeric evaluation reached a bitwise operation on a non-integer value"
+                )
+            }
         }
     }
 }
@@ -83,6 +92,14 @@ fn eval_inner(
     memo: &mut HashMap<ExprId, f64>,
 ) -> Result<f64, NumericError> {
     let ev = |e: ExprId, memo: &mut HashMap<ExprId, f64>| eval_memo(arena, e, seed, memo);
+    let word = |e: ExprId, memo: &mut HashMap<ExprId, f64>| {
+        let v = eval_memo(arena, e, seed, memo)?;
+        if v.fract() == 0.0 && v.abs() < 2f64.powi(63) {
+            Ok(v as i64)
+        } else {
+            Err(NumericError::BitwiseOnReal)
+        }
+    };
     let v = match arena.node(id) {
         ExprNode::IntConst(v) => *v as f64,
         // Rounding conversion: the oracle is approximate by nature.
@@ -127,14 +144,16 @@ fn eval_inner(
             if v == 0.0 { 0.0 } else { v.signum() }
         }
 
-        ExprNode::BitAnd(a, b) => ((ev(*a, memo)? as i64) & (ev(*b, memo)? as i64)) as f64,
-        ExprNode::BitOr(a, b) => ((ev(*a, memo)? as i64) | (ev(*b, memo)? as i64)) as f64,
-        ExprNode::BitXor(a, b) => ((ev(*a, memo)? as i64) ^ (ev(*b, memo)? as i64)) as f64,
-        ExprNode::BitNot(a) => !(ev(*a, memo)? as i64) as f64,
-        ExprNode::Popc(a) => (ev(*a, memo)? as i64).count_ones() as f64,
-        ExprNode::Shl(a, b) => ((ev(*a, memo)? as i64).wrapping_shl(ev(*b, memo)? as u32)) as f64,
-        ExprNode::Shr(a, b) => ((ev(*a, memo)? as i64).wrapping_shr(ev(*b, memo)? as u32)) as f64,
-        ExprNode::LShr(a, b) => ((ev(*a, memo)? as u64).wrapping_shr(ev(*b, memo)? as u32)) as f64,
+        ExprNode::BitAnd(a, b) => (word(*a, memo)? & word(*b, memo)?) as f64,
+        ExprNode::BitOr(a, b) => (word(*a, memo)? | word(*b, memo)?) as f64,
+        ExprNode::BitXor(a, b) => (word(*a, memo)? ^ word(*b, memo)?) as f64,
+        ExprNode::BitNot(a) => !word(*a, memo)? as f64,
+        ExprNode::Popc(a) => word(*a, memo)?.count_ones() as f64,
+        ExprNode::Shl(a, b) => (word(*a, memo)?.wrapping_shl(word(*b, memo)? as u32)) as f64,
+        ExprNode::Shr(a, b) => (word(*a, memo)?.wrapping_shr(word(*b, memo)? as u32)) as f64,
+        ExprNode::LShr(a, b) => {
+            ((word(*a, memo)? as u64).wrapping_shr(word(*b, memo)? as u32)) as f64
+        }
 
         ExprNode::Eq(a, b) => (ev(*a, memo)? == ev(*b, memo)?) as i64 as f64,
         ExprNode::Ne(a, b) => (ev(*a, memo)? != ev(*b, memo)?) as i64 as f64,
@@ -204,8 +223,13 @@ pub fn verify_verdict(
 ) -> Result<(), String> {
     const REL_TOL: f64 = 1e-9;
     for &seed in &DEFAULT_SEEDS {
-        let agree = agree_at(arena_a, a, arena_b, b, seed, REL_TOL)
-            .map_err(|e| format!("numeric oracle failed: {}", e))?;
+        let agree = match agree_at(arena_a, a, arena_b, b, seed, REL_TOL) {
+            Ok(agree) => agree,
+            // The oracle cannot evaluate this element: it neither confirms a difference nor
+            // refutes the decision procedure's proof of equality.
+            Err(NumericError::BitwiseOnReal) if claimed_equal => return Ok(()),
+            Err(e) => return Err(format!("numeric oracle failed: {}", e)),
+        };
         match (claimed_equal, agree) {
             (true, false) => {
                 return Err(format!(
@@ -313,5 +337,25 @@ mod tests {
         let d2 = ar.add(eam, ebm);
         let e2 = ar.div(eam, d2);
         verify_verdict(&ar, e1, &ar, e2, true).unwrap();
+    }
+
+    /// A real symbol has no bits, so a bitwise operation on one separates nothing: the
+    /// sm_89 RoPE kernel's `sin ^ 2^31` against `-sin` is no confirmed difference, and an
+    /// equality the decision procedure proved over the same operation stands.
+    #[test]
+    fn bitwise_operations_on_reals_neither_confirm_nor_refute() {
+        let mut ar = ExprArena::new();
+        let x = ar.param_symbol("x");
+        let sign = ar.int(0x8000_0000);
+        let flipped = ar.bit_xor(x, sign);
+        let negated = ar.neg(x);
+        assert_eq!(eval_f64(&ar, flipped, 1), Err(NumericError::BitwiseOnReal));
+        assert!(verify_verdict(&ar, flipped, &ar, negated, false).is_err());
+        verify_verdict(&ar, flipped, &ar, flipped, true).unwrap();
+
+        let word = ar.int(6);
+        let mask = ar.int(3);
+        let masked = ar.bit_and(word, mask);
+        assert_eq!(eval_f64(&ar, masked, 1), Ok(2.0));
     }
 }

@@ -1412,7 +1412,9 @@ The paper's canonicalizer, in Rust:
 - `numeric.rs` - the f64 oracle: seeded random inputs, memoized DAG eval;
   `verify_verdict` confirms EQUIV/DIFF claims (`volta compare
   --verify-numeric`). Agreement at random points ⇒ equality almost surely
-  for this fragment (the paper's own Schwartz-Zippel argument).
+  for this fragment (the paper's own Schwartz-Zippel argument). Symbols are
+  reals with no bits: a bitwise operation on a non-integer value
+  (`NumericError::BitwiseOnReal`) confirms no difference and refutes no proof.
 
 ## Crate: volta_lean
 
