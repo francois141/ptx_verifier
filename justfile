@@ -38,7 +38,7 @@ check-rust:
 
 # Lint the Python bindings and the NKI tracer
 check-python:
-    uv run ruff check crates/revolta_py crates/frontend/revolta_trainium_analysis/tracer
+    uv run ruff check crates/integration/revolta_py crates/frontend/revolta_trainium_analysis/tracer
 
 # Format the Rust and Python sources in place
 format: format-rust format-python
@@ -49,7 +49,7 @@ format-rust:
 
 # Format the Python bindings and the NKI tracer
 format-python:
-    uv run ruff format crates/revolta_py crates/frontend/revolta_trainium_analysis/tracer
+    uv run ruff format crates/integration/revolta_py crates/frontend/revolta_trainium_analysis/tracer
 
 # ===== PTX ====================================================================
 
