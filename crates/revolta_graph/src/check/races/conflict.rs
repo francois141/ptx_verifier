@@ -22,7 +22,7 @@ use crate::{
     Space,
 };
 
-use crate::check::races::declared::{InOrderPairs, UncheckedEvents};
+use crate::check::races::declared::InOrderPairs;
 use crate::check::result::{PropertyResult, Unresolved};
 use crate::check::synchronization::order::{HappensBefore, View};
 
@@ -121,21 +121,12 @@ pub fn check_conflicts(order: &HappensBefore<'_>) -> RaceResult {
     let mut reported: HashSet<(EventId, EventId)> = HashSet::new();
     let mut racy: HashSet<Location> = HashSet::new();
     let mut unresolved = Vec::new();
-    let unchecked = UncheckedEvents::of(graph);
     let in_order = InOrderPairs::of(graph);
-    let mut skipped = HashSet::new();
     let mut effects = 0;
     for (b, event) in graph.events().iter() {
         let EventKind::Access(a) = event.kind else {
             continue;
         };
-        if let Some(declaration) = unchecked.declaration(b) {
-            if skipped.insert(declaration) {
-                let reason = format!("{} is outside the checked fragment", declaration);
-                unresolved.push(Unresolved::at(b, reason));
-            }
-            continue;
-        }
         let access = graph.access(a);
         let (class, locations) = (class(access), locations(access));
         let atomic = access.ordering == OrderingKind::Atomic;
@@ -144,7 +135,7 @@ pub fn check_conflicts(order: &HappensBefore<'_>) -> RaceResult {
         for location in locations {
             let frontier = frontiers.entry(location).or_default();
             for x in needed(frontier, class) {
-                if view.precedes(x) || same_op(graph, x, b) || in_order.ordered(x, b) {
+                if view.precedes(x) || same_op(graph, x, b) || in_order.ordered(order, x, b) {
                     continue;
                 }
                 if ordering_of(graph, x) == OrderingKind::Atomic && atomic {
@@ -165,7 +156,7 @@ pub fn check_conflicts(order: &HappensBefore<'_>) -> RaceResult {
     };
     let races = match racy.is_empty() {
         true => Vec::new(),
-        false => every_race(order, &unchecked, &in_order, &racy),
+        false => every_race(order, &in_order, &racy),
     };
     PropertyResult::from_findings(evidence, races, unresolved)
 }
@@ -229,7 +220,6 @@ fn ordering_of(graph: &EventGraph, e: EventId) -> OrderingKind {
 /// Every unordered conflicting pair at the racy locations, by location, then later effect.
 fn every_race(
     order: &HappensBefore<'_>,
-    unchecked: &UncheckedEvents<'_>,
     in_order: &InOrderPairs<'_>,
     racy: &HashSet<Location>,
 ) -> Vec<Race> {
@@ -239,9 +229,6 @@ fn every_race(
         let EventKind::Access(a) = event.kind else {
             continue;
         };
-        if unchecked.declaration(b).is_some() {
-            continue;
-        }
         let access = graph.access(a);
         for location in locations(access) {
             if racy.contains(&location) {
@@ -264,7 +251,7 @@ fn every_race(
                     || commute(earlier, later)
                     || view.precedes(x)
                     || same_op(graph, x, b)
-                    || in_order.ordered(x, b)
+                    || in_order.ordered(order, x, b)
                 {
                     continue;
                 }

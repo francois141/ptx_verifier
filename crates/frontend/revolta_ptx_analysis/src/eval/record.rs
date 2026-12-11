@@ -5,15 +5,17 @@
 use std::collections::HashMap;
 
 use revolta_graph::{
-    AccessMode, ArrivalOrdering, AsyncOpId, AsyncOpKind, BarrierArrivals as GraphArrivals,
-    BarrierWait, BlockedOn, BlockedThread, BulkWaitScope, CollectiveSide, ContributionKind, Effect,
-    EventId, Footprint, GenerationEvidence, GenerationId, GenerationKind, GroupWait, MbarrierState,
-    MemberOrdering, OperandRole, OrdinaryAccess, Parity, ProgramPoint, Proxy, Space, StoredValue,
-    SyncObjectId, SyncObjectKind, ThreadIx, Value as Property,
+    AccessMode, ArrivalOrdering, Assumption, AsyncOpId, AsyncOpKind,
+    BarrierArrivals as GraphArrivals, BarrierWait, BlockedOn, BlockedThread, BulkWaitScope,
+    CollectiveSide, ContributionKind, Effect, EventId, Footprint, GenerationEvidence, GenerationId,
+    GenerationKind, GroupWait, MbarrierState, MemberOrdering, OperandRole, OrdinaryAccess, Parity,
+    ProgramPoint, Proxy, Space, StoredValue, SyncObjectId, SyncObjectKind, ThreadIx,
+    Value as Property,
 };
 
 use crate::eval::declarations::{
-    COMPLETION_FENCES_PROXY, TCGEN05_PIPELINE, TMEM_PERMIT, implies_proxy_fence,
+    COMPLETION_FENCES_PROXY, TCGEN05_ACCUMULATOR, TCGEN05_OPERAND, TCGEN05_PIPELINE, TMEM_PERMIT,
+    implies_proxy_fence,
 };
 use crate::eval::interp::{BarrierArrivals, Interpreter, Status};
 use crate::eval::value::{MbarrierId, Value};
@@ -34,6 +36,9 @@ pub(in crate::eval) enum AccessOrigin {
     /// The deferred application of an effect recorded at issue (a landing `cp.async`).
     Applied,
 }
+
+/// A Tensor Memory rectangle: first lane, lanes, first column, columns.
+type TmemRectangle = (u32, u32, u32, u32);
 
 /// Which `tcgen05.wait` completes an async Tensor Memory op.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -76,6 +81,10 @@ pub(in crate::eval) struct Recording {
     forming_warp_ops: HashMap<(u32, InstrId, u32), FormingCollective>,
     mbarriers: HashMap<MbarrierId, MbarrierRecord>,
     issued_mmas: HashMap<ThreadId, Vec<AsyncOpId>>,
+    /// The accumulator effects of the `tcgen05.mma` being recorded.
+    accumulator_effects: Vec<(EventId, AccessMode, TmemRectangle)>,
+    /// Each accumulator chain, by its issuing thread and the rectangles its MMAs write.
+    accumulator_chains: HashMap<(ThreadId, Vec<TmemRectangle>), i64>,
     tcgen05_pending: HashMap<(u32, Tcgen05Wait), Vec<AsyncOpId>>,
     cluster: Option<ClusterRecord>,
     /// Each thread's latest release fence since its last cluster arrival: the event before it.
@@ -249,11 +258,22 @@ impl Interpreter<'_> {
             effect,
         };
         let event = self.graph.ordinary_async_effect(op, tix(t), access);
-        let kind = self.graph.graph_so_far().async_op(op).kind;
-        if matches!(kind, AsyncOpKind::Tcgen05Ld | AsyncOpKind::Tcgen05St) {
-            let warp = i64::from(t.0 / WARP_SIZE);
-            self.graph
-                .annotate(event, TCGEN05_PIPELINE, Property::Int(warp));
+        self.graph.assume(Assumption::Tcgen05AfterThreadSyncFenced);
+        match (self.graph.graph_so_far().async_op(op).kind, role) {
+            (AsyncOpKind::Tcgen05Ld | AsyncOpKind::Tcgen05St, _) => {
+                let warp = i64::from(t.0 / WARP_SIZE);
+                self.graph
+                    .annotate(event, TCGEN05_PIPELINE, Property::Int(warp));
+            }
+            (AsyncOpKind::Tcgen05Mma, OperandRole::Accumulator) => {
+                let rectangle = (lane, lanes, col, cols);
+                self.rec.accumulator_effects.push((event, mode, rectangle));
+            }
+            (AsyncOpKind::Tcgen05Mma, _) => {
+                let marked = Property::text("tmem");
+                self.graph.annotate(event, TCGEN05_OPERAND, marked);
+            }
+            _ => {}
         }
     }
 
@@ -793,6 +813,26 @@ impl Interpreter<'_> {
     /// asynchronous tcgen05 operations ... initiated by the executing thread").
     pub(in crate::eval) fn record_mma_issued(&mut self, t: ThreadId, op: AsyncOpId) {
         self.rec.issued_mmas.entry(t).or_default().push(op);
+        let effects = std::mem::take(&mut self.rec.accumulator_effects);
+        let mut written: Vec<TmemRectangle> = effects
+            .iter()
+            .filter(|(_, mode, _)| *mode == AccessMode::Write)
+            .map(|(_, _, rectangle)| *rectangle)
+            .collect();
+        if written.is_empty() {
+            return;
+        }
+        written.sort_unstable();
+        let next = self.rec.accumulator_chains.len() as i64;
+        let chain = *self
+            .rec
+            .accumulator_chains
+            .entry((t, written))
+            .or_insert(next);
+        for (event, _, _) in effects {
+            self.graph
+                .annotate(event, TCGEN05_ACCUMULATOR, Property::Int(chain));
+        }
     }
 
     /// `tcgen05.commit` by `t` on `id`: the phase forming now tracks every MMA `t` issued.

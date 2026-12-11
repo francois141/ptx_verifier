@@ -5,7 +5,7 @@
 
 use revolta_graph::{
     Agreement, AsyncOpKind, Declaration, GraphBuilder, InOrder, Key, Path, Pattern, Placement,
-    Provenance, Requirement, Rule, Scope, Step, Unchecked, Value,
+    Provenance, Requirement, Rule, Scope, Step, Value,
 };
 
 /// Marks the effects of an async op whose observed completion is a proxy fence for them (the
@@ -14,6 +14,12 @@ pub(in crate::eval) const COMPLETION_FENCES_PROXY: Key = Key::of("completion_fen
 
 /// The warp of a `tcgen05.ld` or `tcgen05.st` effect, whose pairs PTX ISA 9.7.18.6.2 pipelines.
 pub(in crate::eval) const TCGEN05_PIPELINE: Key = Key::of("tcgen05_pipeline");
+
+/// The accumulator chain of a `tcgen05.mma` accumulator effect: its issuing thread and `D`.
+pub(in crate::eval) const TCGEN05_ACCUMULATOR: Key = Key::of("tcgen05_accumulator");
+
+/// Marks a `tcgen05.mma`'s Tensor Memory operand reads (`[a-tmem]`, `scale_A`, `scale_B`).
+pub(in crate::eval) const TCGEN05_OPERAND: Key = Key::of("tcgen05_operand");
 
 /// Marks the events of the CTA's one Tensor Memory allocation permit.
 pub(in crate::eval) const TMEM_PERMIT: Key = Key::of("tmem_permit");
@@ -40,8 +46,7 @@ pub(in crate::eval) fn declarations() -> Vec<Declaration> {
         .chain(tensor_memory_rules())
         .map(Declaration::Rule);
     rules
-        .chain(unchecked().map(Declaration::Unchecked))
-        .chain([Declaration::InOrder(tcgen05_pipeline())])
+        .chain(tcgen05_pipelines().map(Declaration::InOrder))
         .collect()
 }
 
@@ -161,23 +166,62 @@ fn tensor_memory_rules() -> Vec<Rule> {
     ]
 }
 
-/// PTX ISA 9.7.18.6.2: a warp's `tcgen05.st` then `tcgen05.ld` or `tcgen05.st`, and its
-/// `tcgen05.ld` then `tcgen05.st`, are implicitly pipelined: performed in issue order.
-fn tcgen05_pipeline() -> InOrder {
-    InOrder {
-        name: "a warp's tcgen05.ld and tcgen05.st, implicitly pipelined".to_string(),
-        events: kind("access").having(TCGEN05_PIPELINE),
-        scope: Scope::SameValue(TCGEN05_PIPELINE),
-    }
-}
-
-/// The tensor-core operations the paper leaves out: their Tensor Memory and shared-memory
-/// operands are not checked.
-fn unchecked() -> impl Iterator<Item = Unchecked> {
-    ["tcgen05.mma", "tcgen05.cp"]
-        .into_iter()
-        .map(|op| Unchecked {
-            name: op.to_string(),
-            events: kind("access").with(Key::ASYNC, text(op)),
-        })
+/// PTX ISA 9.7.18.6.2 and 9.7.16.6.3: the `tcgen05` operations performed in issue order with
+/// no wait between them. Any other pair is ordered only once the earlier one's completion is
+/// observed; `tcgen05.fence::after_thread_sync` is not required.
+fn tcgen05_pipelines() -> impl Iterator<Item = InOrder> {
+    let before_thread_sync = || {
+        let fence = Pattern::new().with(Key::FENCE, text("tcgen05.before_thread_sync"));
+        Some(Path(vec![Step::new(fence, Placement::OnFirst)]))
+    };
+    let tensor = || kind("access").with(Key::SPACE, text("tensor"));
+    let loads_stores = kind("access").having(TCGEN05_PIPELINE);
+    let accumulator = kind("access").having(TCGEN05_ACCUMULATOR);
+    let copy = || tensor().with(Key::ASYNC, text("tcgen05.cp"));
+    let operand = || kind("access").having(TCGEN05_OPERAND);
+    let in_order = |name: &str, first, second, scope, through| InOrder {
+        name: name.to_string(),
+        first,
+        second,
+        scope,
+        through,
+    };
+    [
+        in_order(
+            "a warp's tcgen05.ld and tcgen05.st, implicitly pipelined",
+            loads_stores.clone(),
+            loads_stores,
+            Scope::SameValue(TCGEN05_PIPELINE),
+            None,
+        ),
+        in_order(
+            "a thread's tcgen05.mma chain on one accumulator",
+            accumulator.clone(),
+            accumulator,
+            Scope::SameValue(TCGEN05_ACCUMULATOR),
+            None,
+        ),
+        in_order(
+            "a thread's tcgen05.cp, then its tcgen05.mma reading the copy",
+            copy(),
+            operand(),
+            Scope::SameValue(Key::ISSUER),
+            None,
+        ),
+        in_order(
+            "a tcgen05.cp, its thread's fence::before_thread_sync, then a tcgen05.mma reading it",
+            copy(),
+            operand(),
+            Scope::Overlap,
+            before_thread_sync(),
+        ),
+        in_order(
+            "a thread's tcgen05 operations with its fence::before_thread_sync between them",
+            tensor().having(Key::ASYNC),
+            tensor().having(Key::ASYNC),
+            Scope::SameValue(Key::ISSUER),
+            before_thread_sync(),
+        ),
+    ]
+    .into_iter()
 }

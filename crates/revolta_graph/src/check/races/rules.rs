@@ -23,7 +23,6 @@ use crate::{
     Requirement, Rule, Scope, Space, Step, Terminal, ThreadIx, Value,
 };
 
-use crate::check::races::declared::UncheckedEvents;
 use crate::check::result::PropertyResult;
 use crate::check::synchronization::order::HappensBefore;
 
@@ -67,11 +66,10 @@ pub fn check_rules(order: &HappensBefore<'_>) -> RuleResult {
         rules: graph.rules().count(),
         pairs: 0,
     };
-    let unchecked = UncheckedEvents::of(graph);
     let mut violations = Vec::new();
     for (index, rule) in graph.rules().enumerate() {
-        let firsts = matching(graph, &unchecked, rule, &rule.first);
-        let seconds = matching(graph, &unchecked, rule, &rule.second);
+        let firsts = matching(graph, rule, &rule.first);
+        let seconds = matching(graph, rule, &rule.second);
         let failed = match &rule.requirement {
             Requirement::FollowedBy => followed(order, rule, &firsts, &seconds, &mut evidence),
             Requirement::Before | Requirement::Through(_) => {
@@ -172,13 +170,8 @@ fn agrees_with_first(path: &Path) -> bool {
         .any(|s| matches!(s.agreement, Agreement::WithFirst(_)))
 }
 
-/// The checked events matching `pattern` that can be in `rule`'s scope.
-fn matching(
-    graph: &EventGraph,
-    unchecked: &UncheckedEvents<'_>,
-    rule: &Rule,
-    pattern: &crate::Pattern,
-) -> Vec<EventId> {
+/// The events matching `pattern` that can be in `rule`'s scope.
+fn matching(graph: &EventGraph, rule: &Rule, pattern: &crate::Pattern) -> Vec<EventId> {
     let in_scope = |e: EventId| match rule.scope {
         Scope::Overlap => graph.footprint(e).is_some(),
         Scope::SameValue(_) => true,
@@ -187,7 +180,7 @@ fn matching(
         .events()
         .iter()
         .map(|(e, _)| e)
-        .filter(|&e| in_scope(e) && unchecked.declaration(e).is_none() && graph.matches(e, pattern))
+        .filter(|&e| in_scope(e) && graph.matches(e, pattern))
         .collect()
 }
 
@@ -275,12 +268,12 @@ impl ScopeIndex {
 }
 
 /// A path's steps with their candidate thread events, per thread in program order.
-struct Candidates<'p> {
+pub(crate) struct Candidates<'p> {
     steps: Vec<(&'p Step, BTreeMap<ThreadIx, Vec<EventId>>)>,
 }
 
 impl<'p> Candidates<'p> {
-    fn of(graph: &EventGraph, path: &'p Path) -> Candidates<'p> {
+    pub(crate) fn of(graph: &EventGraph, path: &'p Path) -> Candidates<'p> {
         let steps = path
             .0
             .iter()
@@ -300,7 +293,13 @@ impl<'p> Candidates<'p> {
     }
 
     /// A chain `a < s1 < ... < sn < b` through the path's steps.
-    fn runs(&self, order: &HappensBefore<'_>, graph: &EventGraph, a: EventId, b: EventId) -> bool {
+    pub(crate) fn runs(
+        &self,
+        order: &HappensBefore<'_>,
+        graph: &EventGraph,
+        a: EventId,
+        b: EventId,
+    ) -> bool {
         let mut frontier = vec![a];
         for (step, by_thread) in &self.steps {
             let placed = match step.placement {
