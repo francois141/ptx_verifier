@@ -212,13 +212,13 @@ clang++ -x hip -std=c++20 -fbracket-depth=1024 \
   --hip-path="$HIP_ROOT" -DNDEBUG -Wno-unknown-warning-option \
   -O3 -g0 -fno-verbose-asm -fgpu-flush-denormals-to-zero \
   -fno-hip-fp32-correctly-rounded-divide-sqrt -I "$CK_ROOT/include" \
-  -S crates/volta_pipeline/tests/amd/success/ck_gemm.hip \
-  -o crates/volta_pipeline/tests/amd/success/ck_gemm.s
+  -S crates/volta_pipeline/tests/amd/composable_kernel/ck_gemm.hip \
+  -o crates/volta_pipeline/tests/amd/composable_kernel/ck_gemm.s
 ```
 
 ### Compiling the CK average-pooling fixture
 
-`volta_pipeline/tests/amd/success/ck_avgpool2d.hip` instantiates an fp32 2D average-pooling kernel
+`volta_pipeline/tests/amd/composable_kernel/ck_avgpool2d.hip` instantiates an fp32 2D average-pooling kernel
 from CK `rocm-7.0.0`. It takes the first `DevicePool2dFwd_NHWC_NHWC` configuration from CK's
 [pool2d instance list](https://github.com/ROCm/composable_kernel/blob/rocm-7.0.0/library/src/tensor_operation_instance/gpu/pool2d_fwd/pool2d_fwd_instance_common.hpp)
 and specializes it to `float` data and `ReduceTensorOp::AVG`, matching CK's
@@ -238,8 +238,8 @@ clang++ -x hip -std=c++20 -fbracket-depth=1024 \
   --hip-path="$HIP_ROOT" -DNDEBUG -Wno-unknown-warning-option \
   -O3 -g0 -fno-verbose-asm -fgpu-flush-denormals-to-zero \
   -fno-hip-fp32-correctly-rounded-divide-sqrt -I "$CK_ROOT/include" \
-  -S crates/volta_pipeline/tests/amd/success/ck_avgpool2d.hip \
-  -o crates/volta_pipeline/tests/amd/success/ck_avgpool2d.s
+  -S crates/volta_pipeline/tests/amd/composable_kernel/ck_avgpool2d.hip \
+  -o crates/volta_pipeline/tests/amd/composable_kernel/ck_avgpool2d.s
 ```
 
 Because `-nogpulib` omits ROCm's device library, `ck_avgpool2d.hip` defines the needed OCKL
@@ -256,7 +256,7 @@ the outputs it never writes.
 
 ### Compiling the CK attention fixture
 
-`volta_pipeline/tests/amd/success/ck_fmha.hip` instantiates CK Tile's fp32 forward-attention device entry at
+`volta_pipeline/tests/amd/composable_kernel/ck_fmha.hip` instantiates CK Tile's fp32 forward-attention device entry at
 revision [`fc2862d712`](https://github.com/ROCm/composable_kernel/blob/fc2862d712/example/ck_tile/01_fmha/codegen/ops/fmha_fwd.py):
 a 64 x 64 query/key tile, head dimension 64, row-major V and 256 work-items,
 without masking, padding, bias, dropout or auxiliary outputs.
@@ -275,8 +275,8 @@ clang++ -x hip -std=c++20 -fbracket-depth=1024 \
   -O3 -g0 -fno-verbose-asm -fgpu-flush-denormals-to-zero \
   -fno-hip-fp32-correctly-rounded-divide-sqrt \
   -I "$CK_ROOT/include" -I "$CK_ROOT/example/ck_tile/01_fmha" \
-  -S crates/volta_pipeline/tests/amd/success/ck_fmha.hip \
-  -o crates/volta_pipeline/tests/amd/success/ck_fmha.s
+  -S crates/volta_pipeline/tests/amd/composable_kernel/ck_fmha.hip \
+  -o crates/volta_pipeline/tests/amd/composable_kernel/ck_fmha.s
 ```
 
 The source supplies OCKL helpers as in `ck_gemm.hip`; `NDEBUG` matches CK's Release build.
@@ -285,7 +285,7 @@ the division flag permits reciprocal-based normalization.
 
 ### Compiling the CK RMSNorm fixture
 
-`volta_pipeline/tests/amd/success/ck_rmsnorm2d.hip` instantiates CK Tile's one-pass forward RMSNorm at the same
+`volta_pipeline/tests/amd/composable_kernel/ck_rmsnorm2d.hip` instantiates CK Tile's one-pass forward RMSNorm at the same
 revision, in the block-per-row shape its
 [generator](https://github.com/ROCm/composable_kernel/blob/fc2862d712/example/ck_tile/10_rmsnorm2d/generate.py)
 lists under row length 1,024: 256 work-items in four waves, each work-item handling four
@@ -303,8 +303,8 @@ clang++ -x hip -std=c++20 -fbracket-depth=1024 \
   --hip-path="$HIP_ROOT" -DNDEBUG -Wno-unknown-warning-option \
   -O3 -g0 -fno-verbose-asm -fgpu-flush-denormals-to-zero \
   -fno-hip-fp32-correctly-rounded-divide-sqrt -I "$CK_ROOT/include" \
-  -S crates/volta_pipeline/tests/amd/success/ck_rmsnorm2d.hip \
-  -o crates/volta_pipeline/tests/amd/success/ck_rmsnorm2d.s
+  -S crates/volta_pipeline/tests/amd/composable_kernel/ck_rmsnorm2d.hip \
+  -o crates/volta_pipeline/tests/amd/composable_kernel/ck_rmsnorm2d.s
 ```
 
 The source supplies OCKL helpers as in `ck_gemm.hip`, and ROCm 7.0.0's

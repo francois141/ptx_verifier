@@ -59,7 +59,7 @@ clap args ──► LaunchArgs (shared, flattened) ──► AnalysisConfig
   `--no-log-file`). Build with `--features logging` and pass
   `--log-level info` to narrate the stages. `solve --spec` prints each stage's seconds on
   one `stages:` line after `VC check:` (parse, execute, graph, lift, unfold, rewrite, pair,
-  group, decide), the timings `external/benchmark` plots.
+  group, decide), the timings `revolta_tests`'s `benchmark/` plots.
 
 ```sh
 cargo run --release -p volta_cli -- analyze relu.ptx -k relu -b 128 \
