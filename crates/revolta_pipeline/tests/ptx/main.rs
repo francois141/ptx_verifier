@@ -15,4 +15,4 @@ mod rejected_tests;
 mod rule_tests;
 mod separation_tests;
 mod soundness_tests;
-mod unchecked_tests;
+mod tcgen05_completion_tests;

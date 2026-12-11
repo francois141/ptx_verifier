@@ -32,8 +32,7 @@
 //!   graph still validates.
 //! * **Properties and declarations** ([`Key`], [`Declaration`]): every event has intrinsic
 //!   key/value properties, and the producer may annotate more; over them it declares its ISA's
-//!   ordering rules, the events the checks leave unchecked, and the pairs its hardware performs
-//!   in order. The checks have no per-ISA knowledge beyond these declarations.
+//!   ordering rules and the pairs its hardware performs in order. The checks have no per-ISA knowledge beyond these declarations.
 //! * **Provenance** ([`Provenance`]) records the launch, target and the model assumptions the
 //!   producer executed under.
 
@@ -59,6 +58,6 @@ pub use ids::{
 pub use model::*;
 pub use properties::{
     Agreement, Condition, Declaration, InOrder, Key, Path, Pattern, Placement, Requirement, Rule,
-    Scope, Step, TMEM_LANES, Unchecked, Value,
+    Scope, Step, TMEM_LANES, Value,
 };
 pub use validate::GraphDefect;

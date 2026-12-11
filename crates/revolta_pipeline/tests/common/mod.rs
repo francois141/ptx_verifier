@@ -9,10 +9,8 @@ pub mod amd;
 pub mod trainium;
 
 use revolta_expr::SymbolicOutputs;
-use revolta_graph::{
-    AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext, Terminal,
-};
-use revolta_graph::{GraphConclusion, GraphReport, Property, Verdict};
+use revolta_graph::{AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext};
+use revolta_graph::{GraphConclusion, GraphReport};
 use revolta_pipeline::{KernelVerification, verify_kernel};
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;
@@ -177,22 +175,6 @@ pub struct Completed {
     pub stats: Stats,
 }
 
-/// Whether a completed trace passes every stage but the data races, whose only unresolved
-/// obligations are effects the producer declared unchecked (PTX's `tcgen05.mma`), so its
-/// outputs are those of an execution the checks cover everywhere else.
-fn unknown_only_through_unchecked(graph: &EventGraph, report: &GraphReport) -> bool {
-    let unchecked = |e: &EventId| graph.unchecked().any(|d| graph.matches(*e, &d.events));
-    *graph.terminal() == Terminal::Completed
-        && [Property::Separation, Property::Prefixes, Property::Rules]
-            .into_iter()
-            .all(|p| report.verdict(p) == Verdict::Pass)
-        && report
-            .conflicts
-            .unresolved()
-            .iter()
-            .all(|u| !u.events.is_empty() && u.events.iter().all(unchecked))
-}
-
 /// Run a kernel expected to complete: its outputs, or why it produced none (it could not
 /// start, or its execution raised an error). A failed graph check or a deadlock panics, and so
 /// does a completed run the graph check does not conclude `Verified`; tests expecting either
@@ -207,13 +189,10 @@ pub fn run_kernel(
     if let GraphConclusion::Rejected { failed, deadlock } = &conclusion {
         panic!("the graph branch rejected the kernel: {failed:#?}, deadlock: {deadlock:#?}");
     }
-    let covered = unknown_only_through_unchecked(&verified.analysis.graph, &verified.graph);
     let parts = verified.analysis.into_parts();
     match parts.outputs {
         Ok(exprs) => {
-            if let GraphConclusion::Unknown { reasons } = conclusion
-                && !covered
-            {
+            if let GraphConclusion::Unknown { reasons } = conclusion {
                 panic!("the graph check did not verify the kernel: {reasons:#?}");
             }
             Ok(Completed {

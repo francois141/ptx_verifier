@@ -664,6 +664,9 @@ pub enum Assumption {
     /// one, since a true result only acquires earlier. Where the phase had completed the
     /// hardware returns true, so the run checks a more weakly ordered execution than it.
     OneShotMbarrierWaitNotComplete,
+    /// Every `tcgen05` operation that the ISA requires a `tcgen05.fence::after_thread_sync`
+    /// before has one: the fence is not checked.
+    Tcgen05AfterThreadSyncFenced,
 }
 
 impl Assumption {
@@ -744,6 +747,10 @@ impl Assumption {
             Assumption::OneShotMbarrierWaitNotComplete => {
                 "every one-shot mbarrier try_wait/test_wait returns false (phase not complete); \
                  the thread synchronizes at its later blocking wait"
+            }
+            Assumption::Tcgen05AfterThreadSyncFenced => {
+                "tcgen05.fence::after_thread_sync precedes every tcgen05 operation that needs \
+                 it; the fence is not checked"
             }
         }
     }

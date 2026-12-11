@@ -3,8 +3,8 @@
 //! Every event has the *intrinsic* properties [`EventGraph::property`] derives from the graph
 //! (the `Key` constants below); a producer adds its own with
 //! [`crate::GraphBuilder::annotate`]. It then declares, with [`crate::GraphBuilder::declare`],
-//! the [`Declaration`]s of its ISA: ordering [`Rule`]s, events the checks leave [`Unchecked`],
-//! and pairs its hardware performs [`InOrder`]. The graph only stores declarations;
+//! the [`Declaration`]s of its ISA: ordering [`Rule`]s and pairs its hardware performs
+//! [`InOrder`]. The graph only stores declarations;
 //! [`crate::check`] enforces them and has no per-ISA knowledge of its own.
 
 use std::borrow::Cow;
@@ -199,40 +199,28 @@ pub struct Rule {
     pub requirement: Requirement,
 }
 
-/// Events outside what the checks model: they are not checked, and a graph holding one
-/// concludes unknown at best.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unchecked {
-    pub name: String,
-    pub events: Pattern,
-}
-
-/// Two events matching `events` in `scope` that the hardware performs in trace order, with no
-/// synchronization the graph records.
+/// A `first` event and a later `second` event in `scope` that the hardware performs in trace
+/// order, with no synchronization the graph records; with `through`, only where that path runs
+/// from the first event's issue (the event itself on a thread) to the second.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InOrder {
     pub name: String,
-    pub events: Pattern,
+    pub first: Pattern,
+    pub second: Pattern,
     pub scope: Scope,
+    pub through: Option<Path>,
 }
 
 /// One fact a producer declares about its ISA.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Declaration {
     Rule(Rule),
-    Unchecked(Unchecked),
     InOrder(InOrder),
 }
 
 impl From<Rule> for Declaration {
     fn from(rule: Rule) -> Declaration {
         Declaration::Rule(rule)
-    }
-}
-
-impl From<Unchecked> for Declaration {
-    fn from(unchecked: Unchecked) -> Declaration {
-        Declaration::Unchecked(unchecked)
     }
 }
 
@@ -255,13 +243,6 @@ impl EventGraph {
     pub fn rules(&self) -> impl Iterator<Item = &Rule> {
         self.declarations.iter().filter_map(|d| match d {
             Declaration::Rule(r) => Some(r),
-            _ => None,
-        })
-    }
-
-    pub fn unchecked(&self) -> impl Iterator<Item = &Unchecked> {
-        self.declarations.iter().filter_map(|d| match d {
-            Declaration::Unchecked(u) => Some(u),
             _ => None,
         })
     }
