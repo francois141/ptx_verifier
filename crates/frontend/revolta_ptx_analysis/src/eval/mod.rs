@@ -18,6 +18,7 @@ mod mbarrier;
 mod memory;
 mod param_space;
 mod record;
+mod rules;
 mod schedule;
 mod tcgen05;
 mod tcgen05_block_scale;

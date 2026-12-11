@@ -1,5 +1,5 @@
-//! Kernels that break an ordering rule the PTX frontend declares (`eval/declarations.rs`): the
-//! rule stage must fail, naming the rule and the pair it relates.
+//! Kernels that break a custom check the PTX frontend registers (`eval/rules.rs`): the stage
+//! must fail, naming the check and the pair of events that breaks it.
 
 use crate::common;
 
@@ -47,11 +47,7 @@ fn test_tma_tensor_map_read_without_release_then_acquire() {
         ptx_case!("check_failure/tma_without_tensormap_release_fence"),
         ptx_case!("check_failure/tma_acquires_another_tensor_map"),
     ] {
-        let (checked, vs) = violations(
-            &parse(&src),
-            tma_config(32),
-            "generic write before tensor-map read",
-        );
+        let (checked, vs) = violations(&parse(&src), tma_config(32), "tensor-map fence");
         let g = &checked.analysis.graph;
         let [v] = &vs[..] else {
             panic!("{name}: expected one violation, got {vs:?}");
@@ -81,7 +77,7 @@ fn test_tcgen05_relinquish_unordered_with_other_warps_alloc() {
     let (checked, vs) = violations(
         &ptx!(parse "check_failure/tcgen05_relinquish_unordered_with_other_warps_alloc"),
         AnalysisConfig::new((64, 1, 1)),
-        "tcgen05.alloc before every relinquish_alloc_permit",
+        "TMEM allocation permit",
     );
     let pairs: Vec<(u32, u32)> = vs
         .iter()
@@ -102,7 +98,7 @@ fn test_tcgen05_alloc_sizes_unordered() {
     let (checked, vs) = violations(
         &ptx!(parse "check_failure/tcgen05_alloc_sizes_unordered"),
         AnalysisConfig::new((64, 1, 1)),
-        "the CTA's tcgen05.allocs in one order, so their column counts never grow",
+        "TMEM allocation order",
     );
     let pairs: Vec<(u32, u32)> = vs
         .iter()
@@ -133,7 +129,7 @@ fn test_tcgen05_dealloc_with_an_unwaited_ld_or_st_is_rejected() {
         let (checked, vs) = violations(
             &parse(&src),
             AnalysisConfig::new((32, 1, 1)),
-            "each use of a cell before the tcgen05.dealloc of its column",
+            "TMEM lifetime",
         );
         let g = &checked.analysis.graph;
         assert!(
@@ -157,7 +153,7 @@ fn test_tcgen05_allocation_never_freed_is_rejected() {
         let (checked, vs) = violations(
             &parse(&src),
             AnalysisConfig::new((32, 1, 1)),
-            "each tcgen05.alloc freed by a tcgen05.dealloc of its columns",
+            "TMEM lifetime",
         );
         let allocs: Vec<(u32, u16)> = vs
             .iter()

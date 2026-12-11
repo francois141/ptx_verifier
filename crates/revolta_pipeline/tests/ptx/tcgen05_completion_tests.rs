@@ -38,10 +38,9 @@ fn test_tcgen05_mma_is_ordered_by_its_completion() {
     let graph = &checked.analysis.graph;
     let violations = checked.report.rules.violations();
     assert!(
-        violations.iter().any(|v| {
-            v.name == "each use of a cell before the tcgen05.dealloc of its column"
-                && graph.property(v.first, &Key::ASYNC) == mma
-        }),
+        violations
+            .iter()
+            .any(|v| { v.name == "TMEM lifetime" && graph.property(v.first, &Key::ASYNC) == mma }),
         "{name}: expected the MMA's use unordered before the dealloc, got {violations:?}"
     );
 

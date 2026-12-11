@@ -23,7 +23,7 @@
 use crate::{ContributionKind, EventGraph, EventId, EventKind, GenerationId, SyncObjectId};
 
 use crate::check::result::{PropertyResult, Unresolved};
-use crate::check::synchronization::counter::{counter, sequences};
+use crate::check::synchronization::counter::{sequences, updates};
 use crate::check::synchronization::order::{HappensBefore, Refused};
 
 /// A generation pair of `object`, `previous` = k and `next` = k + 1, not shown separated.
@@ -87,9 +87,7 @@ pub fn separate(candidate: &HappensBefore<'_>) -> (SeparationResult, Refused) {
                     });
                 }
             }
-            let updates: Vec<EventId> = counter(graph, next)
-                .map(|c| c.updates.iter().map(|u| u.event).collect())
-                .unwrap_or_default();
+            let updates = updates(graph, next);
             if !updates.is_empty() {
                 for w in waits(graph, previous) {
                     if updates.iter().any(|&u| candidate.precedes(w, u)) {

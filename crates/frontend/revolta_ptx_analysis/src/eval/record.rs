@@ -7,17 +7,15 @@ use std::collections::HashMap;
 use revolta_graph::{
     AccessMode, ArrivalOrdering, Assumption, AsyncOpId, AsyncOpKind,
     BarrierArrivals as GraphArrivals, BarrierWait, BlockedOn, BlockedThread, BulkWaitScope,
-    CollectiveSide, ContributionKind, Effect, EventId, Footprint, GenerationEvidence, GenerationId,
-    GenerationKind, GroupWait, MbarrierState, MemberOrdering, OperandRole, OrdinaryAccess, Parity,
-    ProgramPoint, Proxy, Space, StoredValue, SyncObjectId, SyncObjectKind, ThreadIx,
-    Value as Property,
+    CollectiveSide, ContributionKind, Delta, Effect, EventId, FenceKind, Footprint,
+    GenerationEvidence, GenerationId, GenerationKind, GroupWait, MbarrierState, MemberOrdering,
+    OperandRole, OrdinaryAccess, Parity, ProgramPoint, Proxy, Space, StoredValue, SyncObjectId,
+    SyncObjectKind, ThreadIx, Value as Property,
 };
 
-use crate::eval::declarations::{
-    COMPLETION_FENCES_PROXY, TCGEN05_ACCUMULATOR, TCGEN05_OPERAND, TCGEN05_PIPELINE, TMEM_PERMIT,
-    implies_proxy_fence,
-};
+use crate::eval::declarations::{TCGEN05_ACCUMULATOR, TCGEN05_OPERAND, TCGEN05_PIPELINE};
 use crate::eval::interp::{BarrierArrivals, Interpreter, Status};
+use crate::eval::rules::implies_proxy_fence;
 use crate::eval::value::{MbarrierId, Value};
 use crate::eval::{ThreadId, WARP_SIZE};
 use crate::ir::{InstrId, LoweredInstr, MemSpace};
@@ -158,18 +156,37 @@ impl Interpreter<'_> {
         self.record_access(t, pc, space, addr, width, effect, origin);
     }
 
-    /// Record `t`'s mbarrier operation on the 8-byte object at shared address `addr`.
-    pub(in crate::eval) fn record_mbarrier_access(&mut self, t: ThreadId, pc: InstrId, addr: u64) {
-        let effect = Effect::Mbarrier;
-        self.record_access(
-            t,
-            pc,
-            MemSpace::Shared,
-            addr,
-            8,
-            effect,
-            AccessOrigin::Thread,
-        );
+    /// Record `t`'s operation on mbarrier `id`, the 8-byte object at shared address `addr`.
+    pub(in crate::eval) fn record_mbarrier_access(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        id: MbarrierId,
+        addr: u64,
+    ) {
+        let (space, effect) = (MemSpace::Shared, Effect::Mbarrier);
+        let event = self.record_access(t, pc, space, addr, 8, effect, AccessOrigin::Thread);
+        if let Some(event) = event {
+            self.rules.mbarrier_use(&mut self.graph, id, event);
+        }
+    }
+
+    /// Record `t`'s `mbarrier.inval` of `id`, after its write of the object's bytes.
+    pub(in crate::eval) fn record_mbarrier_inval(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        id: MbarrierId,
+    ) {
+        let object = self.rec.mbarriers[&id].object;
+        let event = self.graph.object_inval(tix(t), point(pc), object);
+        self.rules.mbarrier_inval(&mut self.graph, id, event);
+    }
+
+    /// Record `t`'s fence of `kind`.
+    pub(in crate::eval) fn record_fence(&mut self, t: ThreadId, pc: InstrId, kind: FenceKind) {
+        let event = self.graph.fence(tix(t), point(pc), kind);
+        self.rules.fence(&mut self.graph, event, kind);
     }
 
     /// Record `t`'s write of an object Revolta keeps outside the byte memory (a tensor map)
@@ -196,9 +213,11 @@ impl Interpreter<'_> {
         width: u64,
         effect: Effect,
         origin: AccessOrigin,
-    ) {
-        let Some(space) = graph_space(space) else {
-            return;
+    ) -> Option<EventId> {
+        let space = graph_space(space)?;
+        let mode = match effect {
+            Effect::Read => AccessMode::Read,
+            Effect::Write(_) | Effect::Reduce(_) | Effect::Mbarrier => AccessMode::Write,
         };
         let footprint = Footprint::Bytes {
             addr,
@@ -211,21 +230,25 @@ impl Interpreter<'_> {
             role,
             effect,
         };
-        match origin {
+        let (event, proxy, fenced) = match origin {
             AccessOrigin::Thread => {
                 let access = access(Proxy::Generic, OperandRole::Plain);
-                self.graph.ordinary_thread_access(tix(t), point(pc), access);
+                let event = self.graph.ordinary_thread_access(tix(t), point(pc), access);
+                (event, Proxy::Generic, false)
             }
             AccessOrigin::Async { op, proxy, role } => {
-                let access = access(proxy, role);
-                let effect = self.graph.ordinary_async_effect(op, tix(t), access);
-                if implies_proxy_fence(self.graph.graph_so_far().async_op(op).kind) {
-                    let marked = Property::text("proxy.async");
-                    self.graph.annotate(effect, COMPLETION_FENCES_PROXY, marked);
-                }
+                let event = self
+                    .graph
+                    .ordinary_async_effect(op, tix(t), access(proxy, role));
+                let fenced = implies_proxy_fence(self.graph.graph_so_far().async_op(op).kind);
+                (event, proxy, fenced)
             }
-            AccessOrigin::Applied => {}
-        }
+            AccessOrigin::Applied => return None,
+        };
+        let access = (space, proxy, mode);
+        self.rules
+            .byte_access(&mut self.graph, event, access, fenced);
+        Some(event)
     }
 
     /// Record one Tensor Memory effect of `op`: lanes `[lane, lane + lanes)` x columns
@@ -258,6 +281,8 @@ impl Interpreter<'_> {
             effect,
         };
         let event = self.graph.ordinary_async_effect(op, tix(t), access);
+        let columns = (col as u16, cols as u16);
+        self.rules.tmem_access(&mut self.graph, event, columns);
         self.graph.assume(Assumption::Tcgen05AfterThreadSyncFenced);
         match (self.graph.graph_so_far().async_op(op).kind, role) {
             (AsyncOpKind::Tcgen05Ld | AsyncOpKind::Tcgen05St, _) => {
@@ -336,15 +361,25 @@ impl Interpreter<'_> {
         cols: u16,
     ) {
         let event = self.graph.tmem_alloc(tix(t), point(pc), col, cols);
-        self.graph
-            .annotate(event, TMEM_PERMIT, Property::text("cta"));
+        self.rules.tmem_alloc(&mut self.graph, event, (col, cols));
+    }
+
+    /// `t` frees Tensor Memory columns `[col, col + cols)`.
+    pub(in crate::eval) fn record_tmem_dealloc(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        col: u16,
+        cols: u16,
+    ) {
+        let event = self.graph.tmem_dealloc(tix(t), point(pc), col, cols);
+        self.rules.tmem_dealloc(&mut self.graph, event, (col, cols));
     }
 
     /// `t`'s warp gives up the CTA's allocation permit.
     pub(in crate::eval) fn record_tmem_relinquish(&mut self, t: ThreadId, pc: InstrId) {
         let event = self.graph.tmem_relinquish(tix(t), point(pc));
-        self.graph
-            .annotate(event, TMEM_PERMIT, Property::text("cta"));
+        self.rules.tmem_relinquish(&mut self.graph, event);
     }
 
     // =====================================================================
@@ -511,7 +546,9 @@ impl Interpreter<'_> {
             addr,
             expected_arrivals,
         });
-        self.graph.object_init(tix(t), point(pc), object);
+        let init = self.graph.object_init(tix(t), point(pc), object);
+        self.rules
+            .mbarrier_init(&mut self.graph, id, object, init, expected_arrivals);
         let pre_init = self
             .graph
             .open_generation(object, 0, GenerationKind::MbarrierPreInit);
@@ -572,16 +609,31 @@ impl Interpreter<'_> {
         ordering: ArrivalOrdering,
     ) {
         let phase = self.forming_phase(id);
-        self.graph.contribute(
-            tix(t),
-            point(pc),
-            phase,
-            ContributionKind::Arrival {
-                count,
-                expect_tx,
-                ordering,
-            },
-        );
+        let arrival = ContributionKind::Arrival {
+            count,
+            expect_tx,
+            ordering,
+        };
+        let delta = Delta {
+            arrivals: -(count as i64),
+            bytes: expect_tx as i64,
+        };
+        self.record_mbarrier_update(t, pc, id, phase, arrival, delta);
+    }
+
+    /// `t` updates the counter of `id`'s forming `phase` by `delta`.
+    fn record_mbarrier_update(
+        &mut self,
+        t: ThreadId,
+        pc: InstrId,
+        id: MbarrierId,
+        phase: GenerationId,
+        kind: ContributionKind,
+        delta: Delta,
+    ) {
+        let event = self.graph.contribute(tix(t), point(pc), phase, kind);
+        self.rules
+            .mbarrier_update(&mut self.graph, id, event, phase, delta);
     }
 
     /// `t`'s `mbarrier.expect_tx` of `bytes`: an announcement without an arrival.
@@ -593,11 +645,17 @@ impl Interpreter<'_> {
         bytes: u64,
     ) {
         let phase = self.forming_phase(id);
-        self.graph.contribute(
-            tix(t),
-            point(pc),
+        let delta = Delta {
+            arrivals: 0,
+            bytes: bytes as i64,
+        };
+        self.record_mbarrier_update(
+            t,
+            pc,
+            id,
             phase,
             ContributionKind::ExpectTx { bytes },
+            delta,
         );
     }
 
@@ -610,11 +668,17 @@ impl Interpreter<'_> {
         bytes: u64,
     ) {
         let phase = self.forming_phase(id);
-        self.graph.contribute(
-            tix(t),
-            point(pc),
+        let delta = Delta {
+            arrivals: 0,
+            bytes: -(bytes as i64),
+        };
+        self.record_mbarrier_update(
+            t,
+            pc,
+            id,
             phase,
             ContributionKind::CompleteTx { bytes },
+            delta,
         );
     }
 
@@ -806,6 +870,13 @@ impl Interpreter<'_> {
     ) {
         let phase = self.forming_phase(id);
         self.graph.track(op, phase, tx_bytes);
+        let completion = self.graph.async_complete(op);
+        let delta = Delta {
+            arrivals: 0,
+            bytes: -(tx_bytes as i64),
+        };
+        self.rules
+            .mbarrier_update(&mut self.graph, id, completion, phase, delta);
     }
 
     /// A new `tcgen05.mma` (or `.cp`) of `t`: every later commit of `t` tracks it, even once

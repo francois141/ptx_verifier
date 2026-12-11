@@ -32,3 +32,7 @@ pub struct GenerationId(pub u32);
 /// One asynchronous operation.
 #[id_type]
 pub struct AsyncOpId(pub u32);
+
+/// A custom check a producer registered ([`crate::GraphBuilder::add_check`]).
+#[id_type]
+pub struct CheckId(pub u32);
