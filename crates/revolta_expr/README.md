@@ -55,8 +55,9 @@ guards `exp` with a select. Each such idiom is a fact about IEEE 754 or about a 
 lowering, never about one instruction set, so every reading of one lives here, shared by the
 frontends, under the model all of them use: a symbolic value is a real with no bits, a
 concrete integer is a bit pattern until an instruction reads it at a type, and floats are
-exact reals (no NaN, one zero, no rounding). The folder has three stages, each knowing only
-what is available to it.
+exact reals (no NaN, one zero, no rounding). The folder has two stages, each knowing only
+what is available to it; the third, over the simplified graph, is
+`symbolic_simplified/rewrite/` (below).
 
 ### `reading/`: during execution, over the full arena
 
@@ -125,19 +126,6 @@ permute as its bytes moved into place) and the bitfield patterns (`bitfield_patt
 `bit_delta_pattern.rs`, `word_bits.rs`: a single input bit reached through shifts, masks, xors
 and permutes, as `scale * ((word >> offset) & 1)`).
 
-### `rewrite/`: on the simplified graph, both sides of a check
-
-`rewrite_activations` (`Rewrites::Activations`, the solver's default; `Disabled` for a Lean
-claim) applies the first matching local rewrite to each reachable node, children first,
-copying the arena only on a match: PyTorch's tanh GELU into `Gelu`, Hardtanh, LeakyReLU (also
-CK's `x * (x > 0 ? 1 : slope)`), Softshrink and ELU/CELU/SELU selects into their `max`/`min`
-forms, LLVM's denormal guards of `exp` and `log` into the functions they guard, CUDA's accurate
-`expf` into `exp`, and libdevice's `tanhf`, `erff` and `logf`, OCML's `tanhf`, `erff` and
-`expm1f` and Abramowitz and Stegun's `erf` polynomials into the functions they approximate,
-each recognized by its float32 coefficients, one module per pattern over the matchers of
-`patterns.rs` (`polynomial` reads a polynomial through any association of its fmas). `revolta_pipeline` applies it to both sides of
-the canonical solver's equivalence check.
-
 `tests/reading_tests.rs` checks the select readings over the full arena; `encoding.rs`'s unit
 tests check every narrow format's codes decode and encode back to themselves.
 
@@ -164,6 +152,19 @@ does that.
 - **Symbol identity** (`SymbolRef`: `Param` / `Element` / `Machine`) comes
   only from launch-config names, never from PTX register names. Values with no
   config binding get fresh `Machine` symbols (`SymbolId::fresh()`).
+
+### `symbolic_simplified/rewrite/`: on the simplified graph, both sides of a check
+
+`rewrite_activations` (`Rewrites::Activations`, the solver's default; `Disabled` for a Lean
+claim) applies the first matching local rewrite to each reachable node, children first,
+copying the arena only on a match: PyTorch's tanh GELU into `Gelu`, Hardtanh, LeakyReLU (also
+CK's `x * (x > 0 ? 1 : slope)`), Softshrink and ELU/CELU/SELU selects into their `max`/`min`
+forms, LLVM's denormal guards of `exp` and `log` into the functions they guard, CUDA's accurate
+`expf` into `exp`, and libdevice's `tanhf`, `erff` and `logf`, OCML's `tanhf`, `erff` and
+`expm1f` and Abramowitz and Stegun's `erf` polynomials into the functions they approximate,
+each recognized by its float32 coefficients, one module per pattern over the matchers of
+`patterns.rs` (`polynomial` reads a polynomial through any association of its fmas). `revolta_pipeline` applies it to both sides of
+the canonical solver's equivalence check.
 
 ## Outputs (`outputs.rs`)
 

@@ -5,7 +5,7 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
-use revolta_expr::arithmetic::rewrite::Rewrites;
+use revolta_expr::symbolic_simplified::rewrite::Rewrites;
 use revolta_expr::{ExprId, SymbolicOutputs};
 
 use crate::equiv::{DEFAULT_RECYCLE_TERMS, EquivError, EquivSession};
