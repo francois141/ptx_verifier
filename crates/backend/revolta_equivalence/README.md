@@ -61,10 +61,14 @@ time for bounded memory. One warm FlashAttention row can retain several GiB.
 
 ## Numeric oracle (`numeric.rs`)
 
-Evaluates both DAGs in f64 at seeded random inputs. It confirms an EQUIV or DIFF
-claim (`--verify-numeric`). The pipeline treats a claimed difference as a
-refutation only when the oracle separates the two sides. Agreement at random
-points means equality almost surely for this fragment (Schwartz-Zippel).
+Evaluates both DAGs in f64 at seeded random inputs, keeping integers distinct
+from reals (`Val::Int` vs `Val::Real`). It confirms an EQUIV or DIFF claim
+(`--verify-numeric`). The pipeline treats a claimed difference as a refutation
+only when the oracle separates the two sides. A real value reaching an
+integer-only operation (`NumericError::NonInteger`: bitwise ops, remainder, or
+symbolic index) neither confirms a difference nor refutes a proved equality.
+Agreement at random points means equality almost surely for this fragment
+(Schwartz-Zippel).
 
 ## VC dumps (`vc_dump.rs`)
 

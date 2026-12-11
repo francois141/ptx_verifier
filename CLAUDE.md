@@ -1373,10 +1373,13 @@ The paper's canonicalizer, in Rust:
   `check_equivalent`. Memory scale: exp-heavy attention terms run 2-4 KB
   each, so one warm FlashAttention output row retains several GiB; small
   bounds trade re-canonicalization time for bounded memory.
-- `numeric.rs` - the f64 oracle: seeded random inputs, memoized DAG eval;
-  `verify_verdict` confirms EQUIV/DIFF claims (`revolta compare
-  --verify-numeric`). Agreement at random points ⇒ equality almost surely
-  for this fragment (the paper's own Schwartz-Zippel argument).
+- `numeric.rs` - the f64 oracle: seeded random inputs, memoized DAG eval
+  keeping `Int` distinct from `Real`; `verify_verdict` confirms EQUIV/DIFF
+  claims (`revolta compare --verify-numeric`). A real reaching an integer-only
+  op (`NumericError::NonInteger`: bitwise, rem, symbolic index) neither
+  confirms a difference nor refutes a proof. Agreement at random points ⇒
+  equality almost surely for this fragment (the paper's own Schwartz-Zippel
+  argument).
 
 ## Crate: revolta_lean
 
