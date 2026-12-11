@@ -104,7 +104,7 @@ consumers (the decision procedure, the oracle). Depends only on
 `revolta_common` (its commutative matchers and monomials). IDs: `ExprId`/`StringId`/`SymbolId` (`SymbolId::fresh()` draws
 from a process-global counter).
 
-### Full expressions (`symbolic_full/`) and lowering (`lower.rs`)
+### Full expressions (`symbolic_full/`) and lowering (`lower.rs`, `lowering/`)
 
 Every producer (the PTX, AMD and NKI interpreters, `revolta_spec::unfold`) builds
 `symbolic_full`: its own `ExprArena`/`ExprId`/`ExprNode` (the simplified node
@@ -122,7 +122,7 @@ scratch arena, so it always agrees with `lower`. The interpreters decide on
 values (`as_i64`, `as_bool`, `is_undefined`, `value_node` where they inspect a
 kind). `lower(&FullOutputs) -> SymbolicOutputs` (`FullOutputs::lower`) rebuilds
 the reachable nodes with the simplified constructors, reusing each value, in the forms
-`arithmetic/lowering/` writes each operation in (below); `lower.rs` holds the traversal, the
+`lowering/` writes each operation in (below); `lower.rs` holds the traversal, the
 atoms, the `Lowering` mode (`Folded`, `Exact` for a Lean claim) and the width guard
 (`LowerError::BitwiseWidth`: a bitwise operation that stays bitwise must be a 32-bit word).
 `revolta_pipeline`, `revolta_cli` and `revolta_py` lower outputs before the
@@ -131,6 +131,18 @@ Each form's `node.rs` defines its own `Real`, `SymbolId` and `NanError` (the ful
 `Real` does no arithmetic); lowering converts constants and gives each machine
 symbol a fresh simplified one.
 
+`lowering/` runs while `lower` rebuilds a node, matching on node kind, `Type` and constants:
+`lower_operation` dispatches to `sign_mask.rs` (a float-typed `x ^ sign` as `-x`, `x & !sign`
+as `|x|`, at the type's width: AMD's f32 `v_xor_b32`, PTX's FP8 quad `xor 0x80808080`; any
+other mask, or untyped bits, stays bitwise), `base2.rs` (`exp2`/`log2` through `exp`/`log`
+with `ln 2` the exact reciprocal of float32's `log2(e)`, the compilers' `exp2(v log2 e)` and
+`log2(v) ln 2` folded to the exact `exp(v)`/`log(v)`; `Exact` uses the real `log 2`),
+`functions.rs` (`fma`, `rcp`, `tanh` through `exp`, `sigmoid`, `copysign` as a select, the
+median of three as `max`/`min`, or a clamp when two operands are constants), `prmt.rs` and
+the bitfield patterns (`bitfield_pattern.rs`, `bit_delta_pattern.rs`, `word_bits.rs`: one
+input bit reached through shifts, masks, xors and permutes, as `scale * ((word >> offset) &
+1)`).
+
 ### Arithmetic idioms (`arithmetic/`)
 
 Every reading of a compiler's arithmetic idiom (an integer or bitwise trick on float data,
@@ -138,51 +150,39 @@ a select around a guarded function, an approximation of a named function), share
 frontends: each is a fact about IEEE 754 or a compiler's lowering, never about an
 instruction set, under the model all frontends use (a symbolic value is a real with no bits,
 a concrete integer is a bit pattern until an instruction reads it at a type, floats are exact
-reals). Two stages, each knowing only what is available to it (the rewrites of the simplified
-graph are `symbolic_simplified/rewrite/`, below):
-
-- `reading/` runs during execution over the full arena: a frontend decodes its operands and
-  calls a reading with the typed values in the standard `condition ? then : otherwise` order;
-  no reading knows an opcode. `encoding.rs`: `FloatFormat` (`F16`, `Bf16`, `F32`, `F64`, `E4m3`,
-  `E5m2`; `F8Format` the two fp8 ones) with its exact `decode`/`encode` of a word's bits, `read`
-  (a concrete integer at a format is the float its bits encode, a NaN the error `NanBits`),
-  `constant` and `decode_pair` (two lanes, low first); PTX's `decode_float_bits`, AMD's
-  `as_f32`, bf16 halves and `v_cvt_pk_{fp8,bf8}_f32` go through it. `select.rs`: `equal_arms`
-  (`x == y ? y : x` is `x`), `extremum` (a clamp's select as `max`/`min`), `ordered_arms` (any
-  ordered select as `max`/`min`: AMD's bf16 `__hmax`), `exp_range_guard` (LLVM's `expf` guard as
-  the exponential it guards), `scaled_root` (OCML's denormal-safe `sqrt`/`rsqrt` rescaling as the
-  root), `real_arms` (the guard, the root, then the extremum); AMD's `v_cndmask` and PTX's `selp`
-  call them. `exponent.rs`: `frexp`/`frexp_exponent` (`floor(log2 |x|) + 1`, typed i32), exponent
-  `sum`/`difference`/`select` against words, `scale_by_power_of_two` (exact) and
-  `scale_by_exponent` (integer terms exact, symbolic ones through `exp2`), `accurate_exp`
-  (LLVM's `exp2((h - r) + l) * 2^r` as `exp2(x (c_hi + c_lo))`), `denormal_exp2_shift`
-  (LLVM's shifted `exp2` and `ldexp` back as one `exp2`); AMD's `v_frexp_*`/`v_ldexp_f32`
-  call them. `float_fields.rs`: libdevice's `logf` exponent field `(v - bits(c)) &
-  0xff800000` as `2^23 floor(log2(v / c))` and mantissa `v - field` as `v 2^-k`, its accurate
-  `expf`'s `bits(j) << 23` as `2^(j - 12583039)`; PTX's untyped `and`/`sub`/`shl` call them.
-  `compare.rs`: `bits_equality` (two float words hold the same bits exactly when they hold the
-  same real: nvcc's `setp.eq.b32 x, 0xFF800000`, AMD's `v_cmp_eq_u32` of f32 words) and
-  `below_bits` (unsigned `v < bits(f)` as `0 <= v < f`; PTX's `setp.lt.u32`). `sign.rs`:
-  `sign_transfer` (`(x & sign) | y` as `x < 0 ? -|y| : y`) and `abs_mask` (`and.b32 x,
-  0x7fffffff` of a float operation as `|x|`); PTX's `or`/`and` call them. `lut.rs`: three-input
-  bit tables (`lop3`, `v_bitop3`): `truth_table` over words, `expand` (a symbolic word
-  Shannon-expanded, exact bitwise) and `signed_ones` (`(q & 0x80008000) ^ 0xbc00bc00` as the
-  f16 halves `2 bit - 1`). `clamp.rs`: `relu`, `saturate` (`.relu`/`.sat` as `max`/`min`) and
-  `is_saturated`. `convert.rs`: `round`/`to_integer` (a concrete real to an integer type,
-  rounded then saturated: PTX's `cvt.rzi`, AMD's `v_cvt_i32_f32`). `is_float_value` (a float
-  operation's result or an input element) and `same_value` (one node, equal atoms, or a
-  commutative operation of the same values in either order) are the shared judgements.
-- `lowering/` runs while `lower` rebuilds a node, matching on node kind, `Type` and constants:
-  `lower_operation` dispatches to `sign_mask.rs` (a float-typed `x ^ sign` as `-x`, `x & !sign`
-  as `|x|`, at the type's width: AMD's f32 `v_xor_b32`, PTX's FP8 quad `xor 0x80808080`; any
-  other mask, or untyped bits, stays bitwise), `base2.rs` (`exp2`/`log2` through `exp`/`log`
-  with `ln 2` the exact reciprocal of float32's `log2(e)`, the compilers' `exp2(v log2 e)` and
-  `log2(v) ln 2` folded to the exact `exp(v)`/`log(v)`; `Exact` uses the real `log 2`),
-  `functions.rs` (`fma`, `rcp`, `tanh` through `exp`, `sigmoid`, `copysign` as a select, the
-  median of three as `max`/`min`, or a clamp when two operands are constants), `prmt.rs` and
-  the bitfield patterns (`bitfield_pattern.rs`, `bit_delta_pattern.rs`, `word_bits.rs`: one
-  input bit reached through shifts, masks, xors and permutes, as `scale * ((word >> offset) &
-  1)`).
+reals). Every reading runs during execution over the full arena (the type-directed forms of
+lowering are `lowering/`, above; the rewrites of the simplified graph
+`symbolic_simplified/rewrite/`, below): a frontend decodes its operands and
+calls a reading with the typed values in the standard `condition ? then : otherwise` order;
+no reading knows an opcode. `encoding.rs`: `FloatFormat` (`F16`, `Bf16`, `F32`, `F64`, `E4m3`,
+`E5m2`; `F8Format` the two fp8 ones) with its exact `decode`/`encode` of a word's bits, `read`
+(a concrete integer at a format is the float its bits encode, a NaN the error `NanBits`),
+`constant` and `decode_pair` (two lanes, low first); PTX's `decode_float_bits`, AMD's
+`as_f32`, bf16 halves and `v_cvt_pk_{fp8,bf8}_f32` go through it. `select.rs`: `equal_arms`
+(`x == y ? y : x` is `x`), `extremum` (a clamp's select as `max`/`min`), `ordered_arms` (any
+ordered select as `max`/`min`: AMD's bf16 `__hmax`), `exp_range_guard` (LLVM's `expf` guard as
+the exponential it guards), `scaled_root` (OCML's denormal-safe `sqrt`/`rsqrt` rescaling as the
+root), `real_arms` (the guard, the root, then the extremum); AMD's `v_cndmask` and PTX's `selp`
+call them. `exponent.rs`: `frexp`/`frexp_exponent` (`floor(log2 |x|) + 1`, typed i32), exponent
+`sum`/`difference`/`select` against words, `scale_by_power_of_two` (exact) and
+`scale_by_exponent` (integer terms exact, symbolic ones through `exp2`), `accurate_exp`
+(LLVM's `exp2((h - r) + l) * 2^r` as `exp2(x (c_hi + c_lo))`), `denormal_exp2_shift`
+(LLVM's shifted `exp2` and `ldexp` back as one `exp2`); AMD's `v_frexp_*`/`v_ldexp_f32`
+call them. `float_fields.rs`: libdevice's `logf` exponent field `(v - bits(c)) &
+0xff800000` as `2^23 floor(log2(v / c))` and mantissa `v - field` as `v 2^-k`, its accurate
+`expf`'s `bits(j) << 23` as `2^(j - 12583039)`; PTX's untyped `and`/`sub`/`shl` call them.
+`compare.rs`: `bits_equality` (two float words hold the same bits exactly when they hold the
+same real: nvcc's `setp.eq.b32 x, 0xFF800000`, AMD's `v_cmp_eq_u32` of f32 words) and
+`below_bits` (unsigned `v < bits(f)` as `0 <= v < f`; PTX's `setp.lt.u32`). `sign.rs`:
+`sign_transfer` (`(x & sign) | y` as `x < 0 ? -|y| : y`) and `abs_mask` (`and.b32 x,
+0x7fffffff` of a float operation as `|x|`); PTX's `or`/`and` call them. `lut.rs`: three-input
+bit tables (`lop3`, `v_bitop3`): `truth_table` over words, `expand` (a symbolic word
+Shannon-expanded, exact bitwise) and `signed_ones` (`(q & 0x80008000) ^ 0xbc00bc00` as the
+f16 halves `2 bit - 1`). `clamp.rs`: `relu`, `saturate` (`.relu`/`.sat` as `max`/`min`) and
+`is_saturated`. `convert.rs`: `round`/`to_integer` (a concrete real to an integer type,
+rounded then saturated: PTX's `cvt.rzi`, AMD's `v_cvt_i32_f32`). `is_float_value` (a float
+operation's result or an input element) and `same_value` (one node, equal atoms, or a
+commutative operation of the same values in either order) are the shared judgements.
 
 ### Simplified expressions (`symbolic_simplified/`)
 
@@ -460,7 +460,7 @@ The interpreter from the paper (per-thread round-robin symbolic execution):
 
 - `eval/interp.rs` - `Interpreter`: its state, `new`/`run`/`finish`, single-instruction evaluation into the arena (`step`), operand/register and memory access, structured-CTA concreteness checks
 - `eval/schedule.rs` - the scheduler: run a ready thread until it blocks or exits, then fire a complete group (warp rendezvous, mbarrier phase, named barrier per the paper's Sync rule); when nothing can fire, `Interpreter::run` ends `Stuck` (deadlock). A named barrier id's first arrival pins its count for the whole run (register ids included); a later arrival naming another count aborts it with `EvalError::BarrierMismatch`, so the result is inconclusive. A warp executes an `.aligned` barrier (every `bar.*`, and `barrier.*.aligned`) as one collective: its lanes arriving at two such instructions wait at two barriers, so the generation cannot fire (a deadlock); different warps may arrive from their own instructions, and an unaligned `barrier.*` from any. Every sync (CTA barrier and warp group alike) deliberately uses the paper's Sync' rule for *firing*: exited threads count as arrived; tensor-core ops are the one deliberate exception (it would fire with returned threads, but the ISA makes exited-lane tensor ops whole-op UB, so Revolta rejects them loudly instead). The interpreter runs one candidate schedule and performs **no** data-race or async-hazard checking (the former χ detector, `eval/race.rs`, was removed; graph-based verification replaces it)
-- `eval/arithm.rs` - arithmetic evaluation as a second `impl Interpreter`: binary/unary ops, comparisons (a `setp.{eq,ne}.b` of a float operation against a constant compares values, the constant read as a float of its width: nvcc's `x == -INFINITY` as `bits == 0xFF800000`; `and.b32 x, 0x7fffffff` of one is `|x|`, libdevice's exponent-field, mantissa and sign-transfer bit tricks, and `setp.lt.u32` of a float's bits, through `revolta_expr::arithmetic::reading`'s `compare`, `sign` and `float_fields`, shared with AMD; `selp` reads a clamp as `max`/`min` through `reading::select`; `lop3` through `reading::lut`, `.relu`/`.sat` through `reading::clamp`, `cvt.rzi` and its kin through `reading::convert`, and every concrete bit pattern at a float type through `reading::encoding` via `eval/float_bits.rs`), `cvt`, the `ex2`/`lg2` base-conversion folds, the packed-pair/quad bitwise ops (`and`/`or`/shifts lane-wise on 64-bit pairs of 32-bit lanes and 32-bit pairs of 16-bit lanes: cub's `and.b32 %r, %pair, 65535`; `cvt.u16.u32` of a 16-bit pair keeps its low half, and `cvt.u32.u16` of a symbolic half zero-extends it to the pair `(half, 0)`, so `shl 16; or` packs two halves into one stored word; `prmt` reads such a pair with a zero high half as the scalar it holds, Triton's `cvt.u32.u16` of a loaded byte before `prmt 0x3340`) and `shf`, and integer/width canonicalization of operands and of values crossing a register or memory width
+- `eval/arithm.rs` - arithmetic evaluation as a second `impl Interpreter`: binary/unary ops, comparisons (a `setp.{eq,ne}.b` of a float operation against a constant compares values, the constant read as a float of its width: nvcc's `x == -INFINITY` as `bits == 0xFF800000`; `and.b32 x, 0x7fffffff` of one is `|x|`, libdevice's exponent-field, mantissa and sign-transfer bit tricks, and `setp.lt.u32` of a float's bits, through `revolta_expr::arithmetic`'s `compare`, `sign` and `float_fields`, shared with AMD; `selp` reads a clamp as `max`/`min` through `arithmetic::select`; `lop3` through `arithmetic::lut`, `.relu`/`.sat` through `arithmetic::clamp`, `cvt.rzi` and its kin through `arithmetic::convert`, and every concrete bit pattern at a float type through `arithmetic::encoding` via `eval/float_bits.rs`), `cvt`, the `ex2`/`lg2` base-conversion folds, the packed-pair/quad bitwise ops (`and`/`or`/shifts lane-wise on 64-bit pairs of 32-bit lanes and 32-bit pairs of 16-bit lanes: cub's `and.b32 %r, %pair, 65535`; `cvt.u16.u32` of a 16-bit pair keeps its low half, and `cvt.u32.u16` of a symbolic half zero-extends it to the pair `(half, 0)`, so `shl 16; or` packs two halves into one stored word; `prmt` reads such a pair with a zero high half as the scalar it holds, Triton's `cvt.u32.u16` of a loaded byte before `prmt 0x3340`) and `shf`, and integer/width canonicalization of operands and of values crossing a register or memory width
 - `eval/cp_async.rs` - non-bulk `cp.async`: the pending copy and its landing at a completion point
 - `eval/tcgen05.rs` - `tcgen05.mma` evaluation over the descriptors `eval/tcgen05_mma.rs` decodes, and `tcgen05.cp` (`.128x256b`, `.128x128b`, `.32x128b.warpx4`; one row per lane, the source read as an MMA operand's K-major bytes), an async op (`AsyncOpKind::Tcgen05Cp`) tracked by commits like an MMA, which a later MMA of its issuer reads without sync (`PipelineRule::CopyThenMma`)
 - `eval/tensormap_replace.rs` - `tensormap.replace` evaluation (fields kept in `eval/tensor_map_table.rs`); the graph records each replace as a write of the whole opaque 128-byte object; `fence.proxy.tensormap::generic.release`/`.acquire [map]` and `tensormap.cp_fenceproxy`'s trailing release are graph fences
@@ -567,12 +567,12 @@ sign-mask tricks on symbolic values are rejected; floating-point arithmetic and 
 including lane exchanges, remain supported. A select between two different constant words
 under a symbolic condition is rejected (`AmbiguousSelect`).
 Negated select sources use floating-point semantics, so they are not ambiguous.
-A select on real arms goes through `revolta_expr::arithmetic::reading::select` (a clamp as
+A select on real arms goes through `revolta_expr::arithmetic::select` (a clamp as
 `max`/`min`, LLVM's `expf` range guard, OCML's scaled roots) and `v_frexp_*`/`v_ldexp_f32`
-through `reading::exponent`, the readings the PTX frontend shares; so do a word read as an f32 or
-as bf16 halves and the fp8 packing (`reading::encoding`), `v_bitop3` (`reading::lut`),
-`v_cmp_eq_u32` of f32 words (`reading::compare`), `v_cvt_{i,u}32_f32` (`reading::convert`) and
-a bf16 `__hmax` select (`reading::select::ordered_arms`).
+through `arithmetic::exponent`, the readings the PTX frontend shares; so do a word read as an f32 or
+as bf16 halves and the fp8 packing (`arithmetic::encoding`), `v_bitop3` (`arithmetic::lut`),
+`v_cmp_eq_u32` of f32 words (`arithmetic::compare`), `v_cvt_{i,u}32_f32` (`arithmetic::convert`) and
+a bf16 `__hmax` select (`arithmetic::select::ordered_arms`).
 F32 e64 comparisons, e64 selects, f32 FMA and three-source f32 operations accept absolute-value
 and negation input modifiers on any source; these operate on mathematical expressions.
 E64 comparisons write VCC or an SGPR pair.

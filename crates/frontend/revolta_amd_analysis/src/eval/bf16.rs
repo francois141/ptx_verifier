@@ -3,7 +3,7 @@
 //! out as an f32, and SDWA's half-word sources. Each half stays the real it encodes; an
 //! instruction these do not cover is left to the ordinary evaluation.
 
-use revolta_expr::arithmetic::reading::select;
+use revolta_expr::arithmetic::select;
 use revolta_expr::symbolic_full::{ExprArena, ExprId, Type, Width};
 
 use crate::ir::{

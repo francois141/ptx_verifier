@@ -1,13 +1,13 @@
 //! Lowering from the full language to `symbolic_simplified`: every node rebuilt with the
 //! simplified constructors, which fold constants exactly, in the forms
-//! [`crate::arithmetic::lowering`] writes each operation in.
+//! [`crate::lowering`] writes each operation in.
 
 use std::collections::HashMap;
 use std::fmt;
 
 use id_collections::{Count, IdVec};
 
-use crate::arithmetic::lowering::{is_word32, lower_operation, standard_form};
+use crate::lowering::{is_word32, lower_operation, standard_form};
 use crate::outputs::{FullOutputs, SymbolicOutputs};
 use crate::symbolic_full as full;
 use crate::symbolic_simplified as simplified;

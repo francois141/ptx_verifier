@@ -13,8 +13,8 @@ use crate::ir::symbols::RegId;
 use crate::ir::types::ScalarTypeExt;
 use crate::ir::{BinOp, Clamp, CmpOp, InstrId, IntegerRounding, Operand, UnaryOp};
 use revolta_common::logging::warn;
-use revolta_expr::arithmetic::reading::encoding::FloatFormat;
-use revolta_expr::arithmetic::reading::{clamp, compare, convert, float_fields, sign};
+use revolta_expr::arithmetic::encoding::FloatFormat;
+use revolta_expr::arithmetic::{clamp, compare, convert, float_fields, sign};
 use revolta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Signedness, Type, Width};
 
 /// Which 16-bit half of a `.b32` funnel-shift operand to read.

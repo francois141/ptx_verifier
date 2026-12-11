@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use id_collections::{IdVec, id_type};
-use revolta_expr::arithmetic::reading::encoding::F8Format;
+use revolta_expr::arithmetic::encoding::F8Format;
 
 pub use crate::frontend::ast::DppSelect;
 

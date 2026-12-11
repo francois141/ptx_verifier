@@ -34,7 +34,7 @@ NKI kernel's values, which have no machine width.
 `lower(&FullOutputs) -> SymbolicOutputs` (also `FullOutputs::lower`) rebuilds
 the nodes an output reaches, children first, with the simplified
 constructors. A node with a value takes its value's lowering, so no fold runs
-twice. The form each operation is written in comes from `arithmetic/lowering/`
+twice. The form each operation is written in comes from `lowering/`
 (below); `lower.rs` itself holds only the traversal, the atoms, the `Lowering`
 mode (`Folded`, the solver's, or `Exact`, a Lean claim's) and the width guard: a
 bitwise operation that stays bitwise must be a 32-bit word (`LowerError::BitwiseWidth`),
@@ -47,6 +47,20 @@ equivalence branch; the event graph's stored values stay in the full arena.
 and its lowering follow the simplified folds, and that float sign masks lower to `-x`
 and `|x|` while untyped bits stay bitwise.
 
+### `lowering/`: while lowering, on node kind, `Type` and constants
+
+`lower_operation` dispatches each full node to its simplified constructor or to the form it
+denotes: `sign_mask.rs` (a float-typed `x ^ sign` as `-x`, `x & !sign` as `|x|`, at the
+type's width: AMD's f32 `v_xor_b32`, PTX's FP8 quad `xor 0x80808080`), `base2.rs` (`exp2` as
+`exp(a * ln 2)` and `log2` as `log(a) / ln 2`, `ln 2` the exact reciprocal of float32's
+`log2(e)`, with the compilers' `exp(v)` idiom `exp2(v * log2 e)` and `log(v)` idiom `log2(v) *
+ln 2` folded to the exact functions; `Lowering::Exact` uses the real `log 2`), `functions.rs`
+(`fma`, `rcp`, `tanh` through `exp`, `sigmoid`, `copysign` as a select, the median of three as
+`max`/`min`, or the clamp a spec states when two operands are constants), `prmt.rs` (a byte
+permute as its bytes moved into place) and the bitfield patterns (`bitfield_pattern.rs`,
+`bit_delta_pattern.rs`, `word_bits.rs`: a single input bit reached through shifts, masks, xors
+and permutes, as `scale * ((word >> offset) & 1)`).
+
 ## Arithmetic idioms (`arithmetic/`)
 
 A compiler does not always use the floating-point unit for float work: it flips bit 31 to
@@ -55,11 +69,9 @@ guards `exp` with a select. Each such idiom is a fact about IEEE 754 or about a 
 lowering, never about one instruction set, so every reading of one lives here, shared by the
 frontends, under the model all of them use: a symbolic value is a real with no bits, a
 concrete integer is a bit pattern until an instruction reads it at a type, and floats are
-exact reals (no NaN, one zero, no rounding). The folder has two stages, each knowing only
-what is available to it; the third, over the simplified graph, is
-`symbolic_simplified/rewrite/` (below).
-
-### `reading/`: during execution, over the full arena
+exact reals (no NaN, one zero, no rounding). Every reading runs during execution, over the
+full arena; the type-directed forms of lowering are `lowering/` (above), the rewrites of the
+simplified graph `symbolic_simplified/rewrite/` (below).
 
 A frontend decodes its operands (which register holds a word, which a float, which lanes a
 packed register has) and then calls a reading with the typed values, in the standard
@@ -111,20 +123,6 @@ packed register has) and then calls a reading with the typed values, in the stan
   reading of an untyped operation makes. `same_value`: one node, or equal constants, inputs or
   parameters, or one commutative operation of the same values in either order, the judgement
   behind `extremum`, `ordered_arms` and AMD's state comparisons.
-
-### `lowering/`: while lowering, on node kind, `Type` and constants
-
-`lower_operation` dispatches each full node to its simplified constructor or to the form it
-denotes: `sign_mask.rs` (a float-typed `x ^ sign` as `-x`, `x & !sign` as `|x|`, at the
-type's width: AMD's f32 `v_xor_b32`, PTX's FP8 quad `xor 0x80808080`), `base2.rs` (`exp2` as
-`exp(a * ln 2)` and `log2` as `log(a) / ln 2`, `ln 2` the exact reciprocal of float32's
-`log2(e)`, with the compilers' `exp(v)` idiom `exp2(v * log2 e)` and `log(v)` idiom `log2(v) *
-ln 2` folded to the exact functions; `Lowering::Exact` uses the real `log 2`), `functions.rs`
-(`fma`, `rcp`, `tanh` through `exp`, `sigmoid`, `copysign` as a select, the median of three as
-`max`/`min`, or the clamp a spec states when two operands are constants), `prmt.rs` (a byte
-permute as its bytes moved into place) and the bitfield patterns (`bitfield_pattern.rs`,
-`bit_delta_pattern.rs`, `word_bits.rs`: a single input bit reached through shifts, masks, xors
-and permutes, as `scale * ((word >> offset) & 1)`).
 
 `tests/reading_tests.rs` checks the select readings over the full arena; `encoding.rs`'s unit
 tests check every narrow format's codes decode and encode back to themselves.
