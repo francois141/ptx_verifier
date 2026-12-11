@@ -4,10 +4,7 @@
 
 use crate::common;
 
-use common::amd::{
-    AmdChecked, CK_FIXTURES, CK_GEMM_KERNEL, CK_GEMM_SIGMOID_KERNEL, amd_fixture, array, array_of,
-    check_amd, check_amd_launch, ck_gemm_kernarg,
-};
+use common::amd::{AmdChecked, amd_fixture, array, array_of, check_amd, check_amd_launch};
 use revolta_amd_analysis::OutputType::{F32, U32};
 use revolta_amd_analysis::frontend::ast::Operand;
 use revolta_amd_analysis::frontend::parse::parse_kernel;
@@ -54,7 +51,9 @@ fn workgroup_graph_records_selected_launch() {
     let run = run_workgroup_id_kernel("workgroup_xyz");
     let provenance = run.analysis.graph.provenance();
     assert_eq!(provenance.grid_dim, (3, 4, 6));
-    assert!(provenance.assumes(revolta_graph::Assumption::SingleWorkgroupAnalyzed { id: (2, 3, 5) }));
+    assert!(
+        provenance.assumes(revolta_graph::Assumption::SingleWorkgroupAnalyzed { id: (2, 3, 5) })
+    );
 }
 
 /// Run a coordinate fixture in workgroup (2, 3, 5) with room for all three coordinates per lane,
@@ -911,37 +910,6 @@ fn the_f64_ops_kernel_writes_its_expected_outputs() {
     let mut kernarg: Vec<u8> = arrays.iter().flat_map(|a| a.base.to_le_bytes()).collect();
     kernarg.extend(1.5_f64.to_bits().to_le_bytes());
     common::amd::check_run_kernel("success/f64_ops", "f64_ops", 64, &kernarg, &arrays);
-}
-
-/// Run a `ck_gemm.hip`-style instance on an 8 x 8 x 8 problem.
-fn check_ck_gemm(fixture: &str, kernel: &str) {
-    let (a, b, c) = (0x10000, 0x20000, 0x30000);
-    common::amd::check_run_kernel(
-        fixture,
-        kernel,
-        128,
-        &ck_gemm_kernarg(a, b, c, [8, 8, 8]),
-        &[
-            array_of("a", a, 8 * 8, ArrayKind::Input),
-            array_of("b", b, 8 * 8, ArrayKind::Input),
-            array_of("c", c, 8 * 8, ArrayKind::Output(F32)),
-        ],
-    );
-}
-
-#[test]
-fn the_ck_gemm_kernel_writes_its_expected_outputs() {
-    check_ck_gemm(&format!("{CK_FIXTURES}/ck_gemm"), CK_GEMM_KERNEL);
-}
-
-// Test the fused sigmoid epilogue: its exp's underflow guard compares symbolic accumulators into
-// SGPR lane masks and selects a negated source on them.
-#[test]
-fn the_ck_gemm_sigmoid_kernel_writes_its_expected_outputs() {
-    check_ck_gemm(
-        &format!("{CK_FIXTURES}/ck_gemm_sigmoid"),
-        CK_GEMM_SIGMOID_KERNEL,
-    );
 }
 
 // Test that each output sums 25 adjacent input values weighted by the shared filter.

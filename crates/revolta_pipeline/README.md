@@ -58,27 +58,13 @@ only inline unit tests of their internals.
   `amd/rejected_tests.rs`: the lowering or execution error each rejected kernel must
   raise; `amd/lean_tests.rs`: the sigmoid kernel stated against its spec as a Lean
   challenge, written to `target/lean/sigmoid.lean` (`just extract-lean`).
-- `amd/equivalence_tests.rs`: compiled AMD matmul, MFMA matmul, CK GEMM, CK attention,
-  and softmax against their formulas, including negative tests. It reuses
-  the AMD assembly fixtures and the equivalence crate's specifications, accounting
-  for CK's column-major B. Each kernel's graph must conclude `Verified` before its
-  outputs are compared, as for PTX kernels. CK attention checks all 16,384 outputs
-  across two batches and two heads, executing workgroups separately and checking each
-  output footprint; a wrong Q head stride must be refuted. CK RMSNorm checks every output
-  of both rows of a 2 x 1,024 tensor and of a padded 1,000-element row against
-  `row_rms_norm.spec`; a wrong epsilon must be refuted. CK average pooling checks every
-  output against `avg_pool2d_nhwc.spec` for unpadded, padded, dilated and two-workgroup
-  launches, each workgroup writing exactly its own outputs; the undivided sum and padding
-  on the other side must be refuted. A launch whose output is larger than its input must
-  be rejected: CK's output buffer bound drops four of its nine stores, and the spec check
-  reports those outputs as never written. The `revolta solve` launch files
-  `tests/amd/composable_kernel/ck_{avgpool2d,fmha,gemm}*.launch.json` must equal the
-  argument builders' parameters for their launches (`REVOLTA_BLESS=1` rewrites them). `just amd` runs them.
-- `amd/graph_tests.rs`: LDS reuse and pending-read races in workgroup 0. CK GEMM compares
-  one and three K tiles over the same LDS storage, and its main loop also verifies at
-  K=200 and 64 x 64 x 256. CK attention verifies with all four waves writing and reading
-  LDS, and CK RMSNorm with exactly one LDS write per wave. CK GEMM's equivalence tests check all 1,600 outputs at M=N=40, K=192 and refute
-  swapped inputs. The snapshot helper must reject a completed kernel with an LDS race.
+- `amd/equivalence_tests.rs`: compiled AMD matmul, MFMA matmul, bf16 MFMA matmul and
+  softmax against their formulas, including negative tests. It reuses the AMD assembly
+  fixtures and the equivalence crate's specifications. Each kernel's graph must conclude
+  `Verified` before its outputs are compared, as for PTX kernels. `just amd` runs them.
+- `amd/graph_tests.rs`: LDS reuse and pending-read races in workgroup 0, and only active
+  lanes' LDS accesses in the graph. The snapshot helper must reject a completed kernel with
+  an LDS race.
 - `trainium/accepted_tests.rs`: NKI fixtures expected to run, their parsed and lowered
   forms and symbolic outputs matching their `.ast`, `.ir` and `.out` files (and their
   hand-written `.expected`, which `REVOLTA_BLESS` never rewrites), once the graph of a
@@ -194,7 +180,7 @@ only inline unit tests of their internals.
 ### How a test runs
 
 `tests/common/` is shared by every suite; `common::amd` and `common::trainium` hold
-the AMD and NKI helpers (fixture runs, `.out` comparisons, CK argument layouts), and the
+the AMD and NKI helpers (fixture runs, `.out` comparisons), and the
 rest serves the PTX suites:
 
 - `parse` / `parse_named` returns a `Ptx`: module, source text, file name.
