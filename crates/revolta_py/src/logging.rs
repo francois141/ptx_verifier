@@ -1,6 +1,6 @@
 //! Revolta's Rust logs (`revolta_common::logging`) forwarded to Python's `logging`, at info level
-//! and above: each record goes to the logger its target names (`revolta_graph_check::suite`
-//! becomes `revolta_graph_check.suite`), so a configured root logger shows every stage.
+//! and above: each record goes to the logger its target names (`revolta_graph::check::suite`
+//! becomes `revolta_graph.check.suite`), so a configured root logger shows every stage.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};

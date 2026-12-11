@@ -1,9 +1,9 @@
-//! The producer's [`revolta_graph::Unchecked`] and [`revolta_graph::InOrder`] declarations, each
+//! The producer's [`crate::Unchecked`] and [`crate::InOrder`] declarations, each
 //! event's matches computed once.
 
 use std::collections::HashMap;
 
-use revolta_graph::{EventGraph, EventId, Scope, Value};
+use crate::{EventGraph, EventId, Scope, Value};
 
 /// The events some `Unchecked` declaration matches, with the first such declaration's name.
 pub struct UncheckedEvents<'g> {

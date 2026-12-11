@@ -1,6 +1,6 @@
 //! The result shape every stage returns, and the stages themselves.
 
-use revolta_graph::EventId;
+use crate::EventId;
 
 /// The three verdicts a check can have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

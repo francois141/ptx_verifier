@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::common::trainium::{parse_kernel, parse_kernel_for_call};
+use revolta_graph::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
 use revolta_graph::{Assumption, EventGraph, EventId, ExecContext, Terminal, ThreadIx};
-use revolta_graph_check::races::conflict::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
-use revolta_graph_check::{GraphConclusion, GraphReport, check_graph};
+use revolta_graph::{GraphConclusion, GraphReport, check_graph};
 use revolta_trainium_analysis::frontend::parse::{Constant, KernelCall, TileSizes};
 use revolta_trainium_analysis::{
     Execution, InstrId, LoweredKernel, NoReorder, OrderingPolicy, OutOfBandDmas, PlacedTiles,

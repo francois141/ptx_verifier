@@ -3,8 +3,8 @@
 
 use crate::common;
 
+use revolta_graph::RuleViolation;
 use revolta_graph::{AccessMode, AsyncOpKind, EventId, EventKind, Space};
-use revolta_graph_check::races::rules::RuleViolation;
 use revolta_ptx_analysis::AnalysisConfig;
 
 use common::*;

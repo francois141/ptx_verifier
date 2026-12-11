@@ -8,7 +8,7 @@ use pyo3::exceptions::PyException;
 
 use revolta_common::report::{Position, position};
 use revolta_common::span::Span;
-use revolta_graph_check::{Deadlock, Property, PropertySummary};
+use revolta_graph::{Deadlock, Property, PropertySummary};
 use revolta_pipeline::FrontendError;
 use revolta_ptx_analysis::AnalysisError;
 use revolta_ptx_analysis::frontend::parse::ParseError;

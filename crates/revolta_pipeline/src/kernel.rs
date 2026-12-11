@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use revolta_common::logging::info;
 use revolta_graph::Terminal;
-use revolta_graph_check::{GraphReport, check_graph};
+use revolta_graph::{GraphReport, check_graph};
 use revolta_ptx_analysis::frontend::ast::Module;
 use revolta_ptx_analysis::{AnalysisConfig, AnalysisError, AnalysisResult, analyze};
 

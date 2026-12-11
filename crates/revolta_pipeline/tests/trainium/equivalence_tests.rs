@@ -6,7 +6,7 @@ use crate::common::trainium::{parse_kernel, parse_kernel_for_call, parse_kernel_
 use revolta_equivalence::check::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::Assumption;
-use revolta_graph_check::GraphConclusion;
+use revolta_graph::GraphConclusion;
 use revolta_pipeline::{
     EquivalenceVerdict, GraphEvidence, Isa, Solver, Solvers, Spec, Verdict, check_equivalence,
 };

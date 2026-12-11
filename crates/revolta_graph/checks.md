@@ -1,6 +1,6 @@
 # The graph checks: algorithms and implementation
 
-`revolta_graph_check::check_graph(&EventGraph) -> GraphReport` runs four stages (`Property`),
+`revolta_graph::check_graph(&EventGraph) -> GraphReport` runs four stages (`Property`),
 in two folders. No other check exists, and no stage holds ISA knowledge: what an ISA adds is
 declared by its frontend ([framework.md](framework.md)).
 

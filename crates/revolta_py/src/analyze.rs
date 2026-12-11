@@ -4,7 +4,7 @@ use pyo3::exceptions::PyRuntimeWarning;
 use pyo3::prelude::*;
 
 use revolta_expr::SymbolicOutputs;
-use revolta_graph_check::GraphConclusion;
+use revolta_graph::GraphConclusion;
 use revolta_pipeline::verify_kernel;
 use revolta_ptx_analysis::frontend::ascii::{AsAscii, AsciiChar};
 use revolta_ptx_analysis::frontend::ast::Module;

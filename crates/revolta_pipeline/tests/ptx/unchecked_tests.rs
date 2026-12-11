@@ -4,7 +4,7 @@
 
 use crate::common;
 
-use revolta_graph_check::{GraphConclusion, Verdict};
+use revolta_graph::{GraphConclusion, Verdict};
 use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, ParamValue};
 
 use common::*;

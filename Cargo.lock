@@ -509,7 +509,6 @@ dependencies = [
  "revolta_equivalence",
  "revolta_expr",
  "revolta_graph",
- "revolta_graph_check",
  "revolta_pipeline",
  "revolta_ptx_analysis",
  "revolta_spec",
@@ -556,17 +555,8 @@ name = "revolta_graph"
 version = "0.1.0"
 dependencies = [
  "id_collections",
- "revolta_expr",
-]
-
-[[package]]
-name = "revolta_graph_check"
-version = "0.1.0"
-dependencies = [
- "id_collections",
  "revolta_common",
  "revolta_expr",
- "revolta_graph",
 ]
 
 [[package]]
@@ -590,7 +580,6 @@ dependencies = [
  "revolta_equivalence",
  "revolta_expr",
  "revolta_graph",
- "revolta_graph_check",
  "revolta_lean",
  "revolta_ptx_analysis",
  "revolta_spec",
@@ -620,7 +609,6 @@ dependencies = [
  "revolta_equivalence",
  "revolta_expr",
  "revolta_graph",
- "revolta_graph_check",
  "revolta_lean",
  "revolta_pipeline",
  "revolta_ptx_analysis",

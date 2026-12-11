@@ -17,14 +17,14 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use revolta_graph::{
+use crate::{
     AccessMode, EventGraph, EventId, EventKind, ExecContext, Footprint, MemAccess, OrderingKind,
     Space,
 };
 
-use crate::races::declared::{InOrderPairs, UncheckedEvents};
-use crate::result::{PropertyResult, Unresolved};
-use crate::synchronization::order::{HappensBefore, View};
+use crate::check::races::declared::{InOrderPairs, UncheckedEvents};
+use crate::check::result::{PropertyResult, Unresolved};
+use crate::check::synchronization::order::{HappensBefore, View};
 
 /// Races beyond which no more are collected.
 const RACE_CAP: usize = 4096;

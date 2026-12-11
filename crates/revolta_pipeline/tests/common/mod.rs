@@ -12,7 +12,7 @@ use revolta_expr::SymbolicOutputs;
 use revolta_graph::{
     AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext, Terminal,
 };
-use revolta_graph_check::{GraphConclusion, GraphReport, Property, Verdict};
+use revolta_graph::{GraphConclusion, GraphReport, Property, Verdict};
 use revolta_pipeline::{KernelVerification, verify_kernel};
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;

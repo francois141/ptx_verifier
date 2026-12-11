@@ -4,11 +4,11 @@
 
 use crate::common;
 
+use revolta_graph::PrefixViolation;
 use revolta_graph::{
     ArrivalOrdering, AsyncOpKind, ContributionKind, EventGraph, EventId, EventKind, ThreadIx,
 };
-use revolta_graph_check::synchronization::prefix::PrefixViolation;
-use revolta_graph_check::{GraphConclusion, Property};
+use revolta_graph::{GraphConclusion, Property};
 use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, ParamValue};
 
 use common::*;

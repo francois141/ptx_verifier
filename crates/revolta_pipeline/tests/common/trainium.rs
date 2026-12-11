@@ -13,7 +13,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use revolta_graph_check::{GraphConclusion, check_graph};
+use revolta_graph::{GraphConclusion, check_graph};
 use revolta_trainium_analysis::frontend::ast::{
     Dtype, HbmDecl, Instruction, Kernel, LoopId, LoopIteration, LoopKind, NoReorderId, Operand,
     Origin, Reordering, Statement, TensorName, TileDecl,

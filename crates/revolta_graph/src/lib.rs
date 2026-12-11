@@ -1,6 +1,6 @@
-//! The typed operation/event graph of one candidate execution: the boundary between Revolta's
-//! analysis (which records it) and the graph checks (which consume it). Neither side
-//! depends on the other; this crate is their only shared contract besides `revolta_expr`.
+//! The typed operation/event graph of one candidate execution, which Revolta's analysis records,
+//! and the graph checks over it ([`check`]). The analysis runs no check, and the checks read
+//! nothing of the analysis but the graph and the `revolta_expr` values it stores.
 //!
 //! # Contract
 //!
@@ -38,6 +38,7 @@
 //!   producer executed under.
 
 mod builder;
+mod check;
 mod dump;
 mod graph;
 mod ids;
@@ -46,6 +47,11 @@ mod properties;
 mod validate;
 
 pub use builder::{BarrierWait, Effect, GraphBuilder, GroupWait, OrdinaryAccess};
+pub use check::{
+    ByteLocation, ConflictKind, Deadlock, Finding, GraphConclusion, GraphReport, Location,
+    PrefixViolation, Property, PropertyResult, PropertySummary, RuleViolation, Unresolved,
+    Unseparated, Verdict, check_graph,
+};
 pub use graph::EventGraph;
 pub use ids::{
     AccessId, AsyncOpId, EventId, GenerationId, ProgramPoint, SyncObjectId, ThreadIx, ValueId,
