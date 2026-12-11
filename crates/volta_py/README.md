@@ -14,6 +14,7 @@ built with maturin.
 | `extract_lean`     | Kernel file (PTX, AMD, NKI)    | Writes the kernel's claims as Lean propositions to prove.                 |
 | `prove_lean`       | Kernel file (PTX, AMD, NKI)    | Extracts the propositions, then has Claude Code prove them in Lean.       |
 | `check_lean_proof` | A directory with a proof       | Runs Volta's acceptance check on an existing `proof.lean`.                |
+| `trace_nki`        | NKI kernel file + one call     | Traces the call under CPython; lower, run and check it step by step.      |
 
 `compare` is not exposed yet; [volta_cli](../volta_cli) has every command.
 
@@ -37,6 +38,26 @@ assert v.equivalent and v.mismatches == []
 ```
 
 `Config`, `ArrayDef`, `ArrayKind` and `Param` match the Rust launch config one to one.
+
+## Checking an NKI call step by step
+
+`trace_nki` traces one call of an NKI kernel (each tensor's `shapes` and `dtypes`, the other
+parameters' `constants`, tensors whose `contents` the call fixes, `tile_sizes` over the
+hardware's, and `modules` directories it imports from) under this interpreter, which must
+import numpy. Each stage is its own step, so a caller sees where a kernel stops:
+
+```python
+kernel = volta.trace_nki("conv3d.py", shapes={"x_in": [1, 2, 5, 6, 5], ...},
+                         constants={"stride": [1, 1, 1]}, modules=[nkilib_src])
+run = kernel.lower().run()          # lowering raises VoltaError; a run returns its error
+run.error_kind                      # e.g. "UninitializedRead", or None
+run.check_spec(spec_text, dims, "conv_out").verdict          # "equivalent", "refuted", ...
+run.graph(write_after_write=True).conflicts                  # [(earlier, later, kind), ...]
+```
+
+`run(share_aliases=True)` reads a placed tile over bytes another tile wrote as the value
+written, and `check_run(other, array)` compares two runs. `graph` takes the baseline ordering
+policy, with write after write ordered or placed tiles tracked per tensor on request.
 
 ## Proving a kernel in Lean
 

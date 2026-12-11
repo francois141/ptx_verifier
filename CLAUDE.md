@@ -597,8 +597,8 @@ concrete-condition selects, `v_permlane32_swap_b32`, LDS and stores keep pairs, 
 (`Bf16Halves`). `v_mfma_f32_32x32x16_bf16`, `ds_read_b64_tr_b16` (Triton's and FlyDSL's lane map;
 full EXEC) and buffer loads to LDS (`lds`, at `M0[17:0] + 4 * words * lane`, recorded as
 `AsyncOpKind::LdsLoad` and completed by `s_waitcnt vmcnt`) are modeled; buffer addresses take an
-SGPR scalar offset. `external/amd/flydsl/` holds FlyDSL's gfx950 flash attention (`extract.py`
-compiles it in Docker), checked by `external/amd/verify.py`.
+SGPR scalar offset. FlyDSL's gfx950 flash attention (`amd/flydsl/` of `revolta_tests`, the external
+kernel suites, compiled in Docker) is checked by that repository's `amd/verify.py`.
 Kernel tests in `volta_pipeline/tests/amd/accepted_tests.rs` run each assembly fixture
 `volta_pipeline/tests/amd/success/<name>.s` through `analyze` (`common::amd::check_run`)
 and, once its graph concludes `Verified`, compare its symbolic outputs with `<name>.out`
@@ -1186,9 +1186,8 @@ outputs, with arguments built as CK's host code builds them (`ck_avgpool2d_param
 refutes the undivided sum and padding on the other side. A launch whose output is larger than
 its input must be rejected: CK's output buffer bound drops four of its nine stores, and
 `check_against_spec` reports those outputs as never written (`IndexSetMismatch`). The
-`volta solve` launch files `examples/lean/avgpool2d_amd*.json`, `fmha_amd*.json`,
-`gemm_amd.json` and `gemm_sigmoid_amd.json` are snapshots of the argument builders' labelled
-parameters (`ck_avgpool2d_params`, `ck_fmha_params`, `ck_gemm_params`), rendered by
+`volta solve` launch files `volta_pipeline/tests/amd/composable_kernel/ck_{avgpool2d,fmha,gemm}*.launch.json`
+are snapshots of the argument builders' labelled parameters (`ck_avgpool2d_params`, `ck_fmha_params`, `ck_gemm_params`), rendered by
 `common::amd::Launch` (`VOLTA_BLESS=1` rewrites them).
 `trainium/equivalence_tests.rs` checks that an NKI kernel proved equal to its spec whose
 graph verifies is ACCEPT through `solve` and `decide`, citing `NkiReadAfterWriteOrder`,
@@ -1226,27 +1225,8 @@ its scan restarted each tile; the tensor_indirection tutorial's kernel, its offs
 call's `contents`, against `tensor_indirection.spec` (an index array) at its driver's
 128 x 64 x 32 for four offset vectors and at 16 x 8 x 16 and 48 x 20 x 48, refuted
 against one moved offset and the ungathered `data[:, i]`.
-`trainium/nkilib_tests.rs` (helpers) and its modules in `trainium/nkilib_tests/` trace nkilib's
-kernels (nki-library at the commit `external/trainium/nkilib/nki-library.commit` names, which
-`just nkilib` fetches into `target/nkilib`; the suite fails at once, naming `just nkilib`,
-without it) through the wrappers in `external/trainium/nkilib/`. `bugs` runs the bugs Volta
-found at their calls: `max_pooling_3d` (F7)
-`ClobberedRead`, `conv3d` (F9) `UninitializedRead`, `conv3d_bwd` `dx` (F11) and
-`conv3d_temporal_unroll` (F12) refuted against their specs; each `*_fixed.py` wrapper applies
-`fixes.py`'s fix at import, and the fixed call is proved equal and race free under
-`WriteAfterWrite::Ordered`. `layers`, `norms`, `elementwise`, `pooling` and `conv` prove
-thirty kernels found correct equal to their specs on every element and race free, under `BASELINE` or, where
-a tile is overwritten unread, write after write ordered: RoPE, rope_hf, output_projection,
-qkv and mlp (both paths), attention_tkg (decode, masked or not), attention_cte (causal), rmsnorm_quant with static quantization; rmsnorm_tkg, layernorm_tkg, cumsum
-and the scans; foreach, fused Adam and batch norm backward; pooling and pad; the
-convolutions. `elementwise` also pins F14 (suspected): under `PlacedTiles::ByTensor`,
-`batch_norm_bwd`'s dx phase races phase 1 through the released tiles it reuses (nine
-conflicts at `[1, 130, 1, 4, 4]`); `batch_norm_bwd_fixed.py`, keeping phase 1's scope open,
-is equal and race free. `triage` records how far one call of each core kernel not yet checked gets
-(traced, lowered, run, graph verdict), or its first blocker, against
-`external/trainium/nkilib/triage.txt` (`VOLTA_BLESS=1` rewrites it).
-`external/trainium/nkilib/README.md` explains each bug, links its upstream
-issue, and lists each correct kernel's calls and verdict.
+nkilib's kernels (the bugs Volta found, their fixes, the kernels found correct) are checked
+in `revolta_tests`'s `trainium/` through the Python bindings' `volta.trace_nki`.
 AMD output checks require the same run's graph to conclude `Verified`: snapshots,
 equivalence comparisons, the Lean challenge, and the grid tests' individual workgroup runs.
 `amd/graph_tests.rs` checks LDS reuse and pending-read races, and requires the snapshot helper
@@ -1264,8 +1244,8 @@ iterations (the tiled matmul tutorials) verify under every policy, `tensor_tenso
 `affine_range` fixtures race under every policy. A run that aborts
 gives a graph ending `Aborted` at the failing instruction, so its checks are inconclusive. A table test checks every NKI fixture and
 sample under all thirty-two policies against `trainium/ordering_policies.txt` (`VOLTA_BLESS=1`
-rewrites it). `just trainium` runs its accepted, rejected,
-equivalence and nkilib suites.
+rewrites it). `just trainium` runs its accepted, rejected
+and equivalence suites.
 
 ### End-to-end tests (`tests/`)
 
@@ -1444,7 +1424,7 @@ is private; `lib.rs` re-exports the API.
 
 Commands:
 
-- `volta parse <file>` - Check syntax; `--lower` also lowers every kernel entry (`lower_entries`), one `LOWERED`/`UNSUPPORTED <kernel>: <error>` line each (exit 1 if any fails), which `external/ptx/extraction/survey.py` counts
+- `volta parse <file>` - Check syntax; `--lower` also lowers every kernel entry (`lower_entries`), one `LOWERED`/`UNSUPPORTED <kernel>: <error>` line each (exit 1 if any fails), which `revolta_tests`'s `ptx/extraction/survey.py` counts
 - `volta analyze <file> -k <kernel> -b 32,4 -g 1,2 --array name:base:width:len:kind --param ptr:name ...` - Run the analysis stage and the graph branch: print output expressions (+ a per-instruction-kind profile; `--no-profile` to skip), every graph check's verdict (with its algorithm), the trace's deadlock and the first failure; `GRAPH VERIFICATION: VERIFIED|REJECTED|UNKNOWN` (exit 0/1/2); `--emit-exprs FILE` writes the outputs as `.vexpr` text, `--dump-graph FILE` the event graph; `--config FILE` (any command taking launch flags) replaces the launch flags with a JSON launch file, whose `"kernel"` is the default `--kernel`
 - `volta compare <ref.ptx> <opt.ptx> --kernel1 .. --kernel2 .. --check-array out` - Two-kernel
   equivalence check (launch flags shared with `analyze` via a flattened
@@ -1550,6 +1530,9 @@ Global, shared, local, param memories are separate `Memory` instances, matching 
 just check # run linters
 just test  # run tests
 just python-env # make target/volta-python (numpy), the Python NKI kernels are traced with
-just loc   # count the lines of code, per crate and per language
 just extract-lean # write the AMD sigmoid Lean challenge, target/lean/sigmoid.lean
 ```
+
+The external kernel suites (framework kernels for PTX, AMD and the GEMM + activation
+approximations, with their extraction scripts) are the private repository
+`francois141/revolta_tests`, which runs this checkout's CLI and Python bindings.

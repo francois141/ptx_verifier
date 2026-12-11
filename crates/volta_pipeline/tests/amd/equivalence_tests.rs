@@ -792,7 +792,7 @@ fn amd_ck_avgpool2d_with_outputs_beyond_cks_output_bound_is_rejected() {
     assert_eq!(decide(&verdict, &[kernel]).verdict, Verdict::Reject);
 }
 
-// Test that the `volta solve` launch files in `external/amd/composable_kernel/` hold the
+// Test that the `volta solve` launch files in `tests/amd/composable_kernel/` hold the
 // argument builder's parameters for their launches: 3 x 3 windows with stride 2 over a padded 14 x 14 input, and
 // the launch whose output is larger than its input. `VOLTA_BLESS=1` rewrites the files.
 #[test]

@@ -786,11 +786,13 @@ dependencies = [
  "volta_common",
  "volta_equivalence",
  "volta_expr",
+ "volta_graph",
  "volta_graph_check",
  "volta_lean",
  "volta_pipeline",
  "volta_ptx_analysis",
  "volta_spec",
+ "volta_trainium_analysis",
 ]
 
 [[package]]
