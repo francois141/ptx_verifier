@@ -597,165 +597,6 @@ pub struct MbarrierState {
     pub pending_tx: i64,
 }
 
-/// A modeling assumption the producer executed under, recorded so verdicts can cite it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Assumption {
-    /// Addresses, branch conditions and synchronization parameters are concrete: the
-    /// kernel is a structured CTA under the launch configuration.
-    StructuredCta,
-    /// One CTA (block (0, 0, 0)) is analyzed; the others run the same code.
-    SingleCtaAnalyzed,
-    /// Only the workgroup at these coordinates is analyzed; no cross-workgroup checks.
-    SingleWorkgroupAnalyzed { id: (u32, u32, u32) },
-    /// Every cluster holds exactly one CTA.
-    SingleCtaCluster,
-    /// No `clusterlaunchcontrol.try_cancel` request ever succeeds.
-    NeverStealClusterLaunchControl,
-    /// An exited thread counts as arrived at full-CTA barriers and warp collectives
-    /// (the paper's Sync' rule).
-    ExitedThreadsArrive,
-    /// Asynchronous operations compute their data at issue; only their completion is
-    /// asynchronous.
-    EagerAsyncData,
-    /// Only shared-memory (LDS) accesses are recorded: global memory is not checked.
-    SharedMemoryOnly,
-    /// The Neuron compiler orders an NKI instruction after the latest earlier writer of each
-    /// location it reads (read after write), except across `affine_range` iterations.
-    NkiReadAfterWriteOrder,
-    /// The Neuron compiler orders an NKI instruction after the readers of each location it
-    /// writes since that location's latest write (write after read), except across
-    /// `affine_range` iterations.
-    NkiWriteAfterReadOrder,
-    /// The Neuron compiler orders an NKI instruction after the latest earlier writer of each
-    /// location it writes (write after write), except across `affine_range` iterations.
-    NkiWriteAfterWriteOrder,
-    /// The Neuron compiler tracks those hazards through the bytes `address=` tiles share,
-    /// not only within one tensor.
-    NkiHazardsByPlacedAddress,
-    /// `nc_matmul` accumulations into one location in different iterations of an
-    /// `affine_range` run one at a time, in some order (the docs' associative reductions).
-    NkiMatmulAccumulationsCommute,
-    /// So do `tensor_tensor` add accumulations (AWS's mamba tutorial relies on them).
-    NkiTensorTensorAddsCommute,
-    /// An NKI `no_reorder` block's instructions execute in program order (its edges are
-    /// hardware synchronization, not scheduling hints).
-    NkiNoReorderInProgramOrder,
-    /// The Neuron compiler orders a DMA whose descriptors are generated out of band
-    /// (`dge_mode.none`) against the other DMAs it conflicts with, as it does compiler-chosen
-    /// DMAs; AWS's `gpsimd_topk` audit found it does not.
-    NkiOutOfBandDmasOrdered,
-    /// One NeuronCore runs one instance of the NKI kernel: races between SPMD instances or
-    /// cores are not checked.
-    SingleNkiInstance,
-    /// An NKI kernel's arguments are distinct HBM tensors: an output aliasing an input is not
-    /// modelled.
-    NkiArgumentsDistinct,
-    /// An NKI instruction reads all its operands before writing any: overlapping source and
-    /// destination regions of one instruction are not checked against the hardware.
-    NkiInstructionReadsBeforeWrites,
-    /// The Neuron compiler's allocation is correct: unplaced tiles never overlap, and a tile
-    /// declared in a loop iteration is that iteration's own.
-    NkiCompilerAllocation,
-    /// The kernel's prerequisite grids completed, their writes visible, before it launched:
-    /// `griddepcontrol.wait` returns at once and `launch_dependents` has no effect.
-    PrerequisiteGridsComplete,
-    /// Every one-shot `mbarrier.{try,test}_wait` (CUTLASS's skip-wait, outside a retry loop)
-    /// returns false: a real outcome while its phase is incomplete and the least synchronized
-    /// one, since a true result only acquires earlier. Where the phase had completed the
-    /// hardware returns true, so the run checks a more weakly ordered execution than it.
-    OneShotMbarrierWaitNotComplete,
-    /// Every `tcgen05` operation that the ISA requires a `tcgen05.fence::after_thread_sync`
-    /// before has one: the fence is not checked.
-    Tcgen05AfterThreadSyncFenced,
-}
-
-impl Assumption {
-    pub fn describe(self) -> &'static str {
-        match self {
-            Assumption::StructuredCta => {
-                "addresses, branch conditions and synchronization parameters are concrete"
-            }
-            Assumption::SingleCtaAnalyzed => {
-                "CTA (0, 0, 0) is analyzed and stands for every CTA of the grid"
-            }
-            Assumption::SingleWorkgroupAnalyzed { .. } => {
-                "only the selected workgroup is analyzed; cross-workgroup interactions are not checked"
-            }
-            Assumption::SingleCtaCluster => "every cluster holds exactly one CTA",
-            Assumption::NeverStealClusterLaunchControl => {
-                "no clusterlaunchcontrol.try_cancel request succeeds"
-            }
-            Assumption::ExitedThreadsArrive => {
-                "an exited thread counts as arrived at full-CTA barriers and warp collectives"
-            }
-            Assumption::EagerAsyncData => {
-                "asynchronous operations compute their data at issue; only completion is \
-                 asynchronous"
-            }
-            Assumption::SharedMemoryOnly => {
-                "only shared-memory (LDS) accesses are recorded; global memory is not checked \
-                 for races"
-            }
-            Assumption::NkiReadAfterWriteOrder => {
-                "the Neuron compiler orders each NKI instruction after the latest earlier writer \
-                 of what it reads, except across affine_range iterations"
-            }
-            Assumption::NkiWriteAfterReadOrder => {
-                "the Neuron compiler orders each NKI instruction after the readers of what it \
-                 writes since its latest write, except across affine_range iterations"
-            }
-            Assumption::NkiWriteAfterWriteOrder => {
-                "the Neuron compiler orders each NKI instruction after the latest earlier writer \
-                 of what it writes, except across affine_range iterations"
-            }
-            Assumption::NkiHazardsByPlacedAddress => {
-                "the Neuron compiler tracks NKI hazards through the bytes address= tiles share"
-            }
-            Assumption::NkiMatmulAccumulationsCommute => {
-                "nc_matmul accumulations into one location across affine_range iterations run \
-                 one at a time, in some order"
-            }
-            Assumption::NkiTensorTensorAddsCommute => {
-                "tensor_tensor add accumulations into one location across affine_range \
-                 iterations run one at a time, in some order"
-            }
-            Assumption::NkiNoReorderInProgramOrder => {
-                "the instructions of an NKI no_reorder block execute in program order"
-            }
-            Assumption::NkiOutOfBandDmasOrdered => {
-                "the Neuron compiler orders dge_mode.none DMAs against the other DMAs they                  conflict with"
-            }
-            Assumption::SingleNkiInstance => {
-                "one NeuronCore runs one instance of the NKI kernel; races between SPMD \
-                 instances or cores are not checked"
-            }
-            Assumption::NkiArgumentsDistinct => {
-                "the NKI kernel's arguments are distinct HBM tensors; an output aliasing an input \
-                 is not modelled"
-            }
-            Assumption::NkiInstructionReadsBeforeWrites => {
-                "an NKI instruction reads all its operands before writing any; overlapping \
-                 source and destination regions of one instruction are not checked"
-            }
-            Assumption::NkiCompilerAllocation => {
-                "unplaced NKI tiles never overlap, and a tile declared in a loop iteration is \
-                 that iteration's own"
-            }
-            Assumption::PrerequisiteGridsComplete => {
-                "prerequisite grids completed before launch (griddepcontrol.wait returns at once)"
-            }
-            Assumption::OneShotMbarrierWaitNotComplete => {
-                "every one-shot mbarrier try_wait/test_wait returns false (phase not complete); \
-                 the thread synchronizes at its later blocking wait"
-            }
-            Assumption::Tcgen05AfterThreadSyncFenced => {
-                "tcgen05.fence::after_thread_sync precedes every tcgen05 operation that needs \
-                 it; the fence is not checked"
-            }
-        }
-    }
-}
-
 /// What one graph thread ([`crate::ThreadIx`]) executes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadUnit {
@@ -777,7 +618,6 @@ pub struct Provenance {
     pub unit: ThreadUnit,
     pub grid_dim: (u32, u32, u32),
     pub targets: Vec<String>,
-    pub assumptions: Vec<Assumption>,
     /// Per [`ProgramPoint`]: the instruction kind and its source byte span.
     pub instructions: Vec<InstructionInfo>,
 }
@@ -790,10 +630,6 @@ impl Provenance {
             ThreadUnit::CtaThread | ThreadUnit::Instruction => work_items,
             ThreadUnit::Wave { lanes } => work_items.div_ceil(lanes),
         }
-    }
-
-    pub fn assumes(&self, assumption: Assumption) -> bool {
-        self.assumptions.contains(&assumption)
     }
 }
 

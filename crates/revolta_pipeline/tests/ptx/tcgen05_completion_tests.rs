@@ -1,11 +1,10 @@
 //! Kernels whose `tcgen05.mma` is used while in flight: its effects are ordered only before
 //! what observes its completion (a wait on its commit's mbarrier), so each must be rejected.
-//! `tcgen05.fence::after_thread_sync` alone is not checked
-//! (`Assumption::Tcgen05AfterThreadSyncFenced`).
+//! `tcgen05.fence::after_thread_sync` alone is not checked.
 
 use crate::common;
 
-use revolta_graph::{Assumption, GraphConclusion, Key, Value};
+use revolta_graph::{GraphConclusion, Key, Value};
 use revolta_ptx_analysis::AnalysisConfig;
 
 use common::*;
@@ -48,11 +47,6 @@ fn test_tcgen05_mma_is_ordered_by_its_completion() {
         "check_failure/tcgen05_mma_bar_sync_reader_without_fence_after_thread_sync_is_rejected"
     );
     let checked = check(&parse(&src), None, two_warps());
-    let assumed = Assumption::Tcgen05AfterThreadSyncFenced;
-    assert!(
-        checked.analysis.graph.provenance().assumes(assumed),
-        "{name}"
-    );
     assert_eq!(
         checked.report.conclusion(),
         GraphConclusion::Verified,

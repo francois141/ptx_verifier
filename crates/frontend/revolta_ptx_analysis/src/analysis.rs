@@ -9,11 +9,11 @@ use crate::frontend::ast::{Function, Module, TopLevelItem, VarDecl};
 use revolta_common::logging::info;
 use revolta_expr::FullOutputs;
 use revolta_expr::symbolic_full::ExprArena;
-use revolta_graph::{Assumption, EventGraph, InstructionInfo, Provenance, ThreadUnit};
+use revolta_graph::{EventGraph, InstructionInfo, Provenance, ThreadUnit};
 
 use crate::config::AnalysisConfig;
 use crate::eval::{EvalError, Interpreter, OutputsUnavailable, RunArtifacts, Stats};
-use crate::ir::{GridDependency, LoweredProgram};
+use crate::ir::LoweredProgram;
 use crate::lower::{LowerError, lower_function};
 
 /// Errors that prevent the candidate execution from starting at all.
@@ -188,28 +188,13 @@ pub fn analyze(
     Ok(AnalysisResult::from_run(interp.finish(end)))
 }
 
-/// The launch, target and modeling assumptions this analysis executes under.
+/// The launch and target this analysis executes under.
 fn provenance(
     module: &Module,
     func: &Function,
     config: &AnalysisConfig,
     program: &LoweredProgram,
 ) -> Provenance {
-    let analyzed = match config.cta {
-        (0, 0, 0) => Assumption::SingleCtaAnalyzed,
-        id => Assumption::SingleWorkgroupAnalyzed { id },
-    };
-    let mut assumptions = vec![
-        Assumption::StructuredCta,
-        analyzed,
-        Assumption::SingleCtaCluster,
-        Assumption::NeverStealClusterLaunchControl,
-        Assumption::ExitedThreadsArrive,
-        Assumption::EagerAsyncData,
-    ];
-    if program.grid_dependency == GridDependency::Controlled {
-        assumptions.push(Assumption::PrerequisiteGridsComplete);
-    }
     let instructions = program
         .instructions
         .iter()
@@ -232,7 +217,6 @@ fn provenance(
             .iter()
             .map(|a| format!("{:?}", a))
             .collect(),
-        assumptions,
         instructions,
     }
 }

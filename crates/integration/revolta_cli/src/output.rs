@@ -86,12 +86,6 @@ pub(crate) fn print_decision(decision: &Decision) -> ExitCode {
     for e in &decision.evidence {
         println!("  {}", e);
     }
-    if !decision.assumptions.is_empty() {
-        println!("  under the assumptions:");
-        for a in &decision.assumptions {
-            println!("    - {}", a.describe());
-        }
-    }
     exit_code(decision.verdict)
 }
 

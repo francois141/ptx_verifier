@@ -1,6 +1,5 @@
 //! Aggregation: the only place the two branches' results meet.
 
-use revolta_graph::Assumption;
 use revolta_graph::{GraphConclusion, GraphReport};
 
 use crate::equivalence::EquivalenceVerdict;
@@ -25,11 +24,10 @@ impl Verdict {
     }
 }
 
-/// One kernel's graph branch and the assumptions its analysis made.
+/// One kernel's graph branch.
 pub struct KernelEvidence<'a> {
     pub label: &'a str,
     pub graph: GraphBranch<'a>,
-    pub assumptions: &'a [Assumption],
 }
 
 /// What the graph branch says about one kernel.
@@ -45,8 +43,6 @@ pub struct Decision {
     pub verdict: Verdict,
     /// `Accept`: what was established; `Reject`: the witnesses; `Unknown`: what is missing.
     pub evidence: Vec<String>,
-    /// The modeling assumptions every verdict here is relative to.
-    pub assumptions: Vec<Assumption>,
 }
 
 /// Combine the equivalence branch's verdict with each kernel's graph report. ACCEPT needs every
@@ -127,12 +123,6 @@ pub fn decide(equivalence: &EquivalenceVerdict, kernels: &[KernelEvidence]) -> D
             }
         }
     }
-    let mut assumptions: Vec<Assumption> = kernels
-        .iter()
-        .flat_map(|k| k.assumptions.iter().copied())
-        .collect();
-    assumptions.sort();
-    assumptions.dedup();
     let (verdict, evidence) = if !rejected.is_empty() {
         (Verdict::Reject, rejected)
     } else if !missing.is_empty() {
@@ -140,11 +130,7 @@ pub fn decide(equivalence: &EquivalenceVerdict, kernels: &[KernelEvidence]) -> D
     } else {
         (Verdict::Accept, established)
     };
-    Decision {
-        verdict,
-        evidence,
-        assumptions,
-    }
+    Decision { verdict, evidence }
 }
 
 fn first(elements: &[crate::Element]) -> String {

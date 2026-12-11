@@ -6,8 +6,7 @@ use std::fmt;
 use revolta_expr::FullOutputs;
 use revolta_expr::symbolic_full::ExprArena;
 use revolta_graph::{
-    AbortCause, Assumption, EventGraph, InstructionInfo, ProgramPoint, Provenance, ThreadIx,
-    ThreadUnit,
+    AbortCause, EventGraph, InstructionInfo, ProgramPoint, Provenance, ThreadIx, ThreadUnit,
 };
 
 use crate::eval::{
@@ -211,15 +210,6 @@ fn provenance(kernel: &Kernel, lowered: &LoweredKernel, launch: &WorkgroupLaunch
         unit: ThreadUnit::Wave { lanes: 64 },
         grid_dim: launch.grid_size,
         targets: vec![lowered.target.clone()],
-        assumptions: vec![
-            Assumption::StructuredCta,
-            Assumption::SingleWorkgroupAnalyzed {
-                id: launch.workgroup_id,
-            },
-            Assumption::ExitedThreadsArrive,
-            Assumption::EagerAsyncData,
-            Assumption::SharedMemoryOnly,
-        ],
         instructions,
     }
 }

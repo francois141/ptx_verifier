@@ -110,12 +110,10 @@ fn decide_pair(
         KernelEvidence {
             label: "reference",
             graph: GraphBranch::Checked(&a.graph),
-            assumptions: &a.analysis.graph.provenance().assumptions,
         },
         KernelEvidence {
             label: "optimized",
             graph: GraphBranch::Checked(&b.graph),
-            assumptions: &b.analysis.graph.provenance().assumptions,
         },
     ];
     decide(eq, &kernels)
@@ -135,7 +133,6 @@ fn equivalent_verified_kernels_are_accepted() {
     );
     let decision = decide_pair(&eq, &a, &b);
     assert_eq!(decision.verdict, Verdict::Accept, "{decision:?}");
-    assert!(!decision.assumptions.is_empty());
 }
 
 #[test]

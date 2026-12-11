@@ -7,9 +7,9 @@ use std::ops::Range;
 
 use id_collections::IdVec;
 use revolta_graph::{
-    AbortCause, Assumption, Effect, EventGraph, Footprint, GenerationId, GraphBuilder,
-    InstructionInfo, OperandRole, OrdinaryAccess, ProgramPoint, Provenance, Proxy, ReductionOp,
-    Space, StoredValue, Terminal, ThreadIx, ThreadUnit,
+    AbortCause, Effect, EventGraph, Footprint, GenerationId, GraphBuilder, InstructionInfo,
+    OperandRole, OrdinaryAccess, ProgramPoint, Provenance, Proxy, ReductionOp, Space, StoredValue,
+    Terminal, ThreadIx, ThreadUnit,
 };
 
 use crate::ir::{
@@ -21,7 +21,7 @@ use super::EvalError;
 use super::footprint::{Access, Location, Mode, Reducer, footprints};
 
 /// Which pairs of instructions the Neuron compiler is taken to order. The docs say only that
-/// it synchronizes "based on data dependencies", so each policy records its [`Assumption`]s.
+/// it synchronizes "based on data dependencies", so a policy is a choice among readings.
 /// Read after write and write after read are always ordered, except across iterations of
 /// one `affine_range`, which declares them independent; there, the reductions the policy
 /// names are instead performed one at a time in some order.
@@ -83,8 +83,8 @@ pub enum Reductions {
 
 impl OrderingPolicy {
     /// The pipeline's policy: read after write and write after read, by address, and
-    /// `nc_matmul` and `tensor_tensor` add accumulations commuting; the assumptions AWS's
-    /// own samples need, and no others.
+    /// `nc_matmul` and `tensor_tensor` add accumulations commuting; the orders AWS's own
+    /// samples need, and no others.
     pub const BASELINE: OrderingPolicy = OrderingPolicy {
         write_after_write: WriteAfterWrite::Unordered,
         placed_tiles: PlacedTiles::ByAddress,
@@ -130,30 +130,6 @@ impl OrderingPolicy {
         all
     };
 
-    pub fn assumptions(self) -> Vec<Assumption> {
-        let mut assumptions = vec![
-            Assumption::NkiReadAfterWriteOrder,
-            Assumption::NkiWriteAfterReadOrder,
-            Assumption::NkiMatmulAccumulationsCommute,
-        ];
-        if self.reductions == Reductions::MatmulAndAdd {
-            assumptions.push(Assumption::NkiTensorTensorAddsCommute);
-        }
-        if self.write_after_write == WriteAfterWrite::Ordered {
-            assumptions.push(Assumption::NkiWriteAfterWriteOrder);
-        }
-        if self.placed_tiles == PlacedTiles::ByAddress {
-            assumptions.push(Assumption::NkiHazardsByPlacedAddress);
-        }
-        if self.no_reorder == NoReorder::ProgramOrder {
-            assumptions.push(Assumption::NkiNoReorderInProgramOrder);
-        }
-        if self.out_of_band_dmas == OutOfBandDmas::Ordered {
-            assumptions.push(Assumption::NkiOutOfBandDmasOrdered);
-        }
-        assumptions
-    }
-
     /// What an access of `mode` is to hazard tracking under the policy.
     fn touch(self, mode: Mode) -> Touch {
         match (mode, self.reductions) {
@@ -193,15 +169,6 @@ impl Execution {
     }
 }
 
-/// What every NKI graph assumes of the kernel and its compilation, whatever the policy: the
-/// limits of what its race check covers.
-const MODELLING: [Assumption; 4] = [
-    Assumption::SingleNkiInstance,
-    Assumption::NkiArgumentsDistinct,
-    Assumption::NkiInstructionReadsBeforeWrites,
-    Assumption::NkiCompilerAllocation,
-];
-
 /// The spacing of locations' address ranges: above any placed byte (`128 << 32`).
 const LOCATION_STRIDE: u64 = 1 << 40;
 
@@ -220,7 +187,6 @@ pub fn record_graph(
         unit: ThreadUnit::Instruction,
         grid_dim: (1, 1, 1),
         targets: vec!["nki".to_string()],
-        assumptions: [MODELLING.as_slice(), &policy.assumptions()].concat(),
         instructions: kernel
             .instructions
             .values()

@@ -35,9 +35,6 @@ impl EventGraph {
             ThreadUnit::Wave { lanes } => writeln!(out, "threads are waves of {lanes}")?,
             ThreadUnit::Instruction => writeln!(out, "threads are instructions")?,
         }
-        for a in &p.assumptions {
-            writeln!(out, "assume {:?}", a)?;
-        }
         for (o, obj) in self.objects.iter() {
             write!(out, "object o{} ", o.0)?;
             match &obj.kind {

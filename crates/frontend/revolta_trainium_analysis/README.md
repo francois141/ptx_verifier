@@ -65,7 +65,7 @@ the call shapes, and prints the trace as JSON, which `frontend::trace` validates
   `total_available_sbuf_size` is `sbuf_fmax_bytes`. Dtypes print as their bare names
   (`str(nl.float32)` is `float32`), as nkilib's allocator compares them.
 - `nl.private_hbm` tensors are HBM tensors like `nl.shared_hbm` ones: one traced program
-  is alone on its core (`SingleNkiInstance`).
+  is alone on its core.
 - Subscripts take steps (`t[a:b:2]`, through a view); a step of 1 is none.
 - `nl.tile_size` constants the docs name without a value (`sbuf_min_align`, ...) are
   unsupported unless a wrapper states one: `nl.tile_size.assumed["sbuf_min_align"] = 32`.
@@ -479,44 +479,42 @@ earlier instructions the compiler orders it after: it resumes from each one's
 `Dependency` generation, then signals its own. `MemoryConflict` reports every conflicting
 pair no chain of dependencies orders.
 
-A policy is five independent choices, each adding an `Assumption` the graph records; every
-policy orders read after write (`Assumption::NkiReadAfterWriteOrder`: an instruction follows
-the latest earlier writer of each location it reads) and write after read
-(`NkiWriteAfterReadOrder`: it follows the readers of each location it writes since that
-location's latest write), unless
+A policy is five independent choices; every policy orders read after write (an instruction
+follows the latest earlier writer of each location it reads) and write after read (it
+follows the readers of each location it writes since that location's latest write), unless
 the two are in different iterations of one `affine_range`, which declares its iterations
 independent. The `affine_range` docs exempt "associative reductions", naming `nc_matmul`
 accumulating into one buffer: every policy records an adding `nc_matmul` as one
-`Reduction(Add)` effect (`NkiMatmulAccumulationsCommute`), which `MemoryConflict` lets
+`Reduction(Add)` effect, which `MemoryConflict` lets
 commute with other `Reduction(Add)`s. The recorder keeps, per offset, the latest ordinary
 write and the reductions since, so a later read or write follows all of them, while a read
 of a partial sum inside the loop stays unordered with the other iterations' accumulations
 and races (R8). `OrderingPolicy::BASELINE`, the pipeline's, tracks hazards by address, lets
-`tensor_tensor` add accumulations commute too, and orders nothing more (see Assumptions
+`tensor_tensor` add accumulations commute too, and orders nothing more (see Ordering evidence
 below for why):
 
-- `WriteAfterWrite::Ordered` (`NkiWriteAfterWriteOrder`): a write also follows the latest
+- `WriteAfterWrite::Ordered`: a write also follows the latest
   earlier writer of what it writes. Without it, two writes with no read between them race;
   with a read between, read after write and write after read order them already.
-- `PlacedTiles::ByAddress` (`NkiHazardsByPlacedAddress`), the baseline's: the compiler
+- `PlacedTiles::ByAddress`, the baseline's: the compiler
   tracks those hazards through the bytes `address=` tiles share, as it must for its own
   reuse of on-chip memory across tensors, and as v10, AWS's direct-allocation sample,
   relies on. The docs do not state it; the Direct Allocation Guide's warning that the
   compiler's race and lifetime checking is limited is read as not flagging a clobbered
   tile, which the evaluator's `ClobberedRead` catches in program order. `ByTensor` orders
-  only accesses through one tensor and records no placement assumption.
-- `NoReorder::ProgramOrder` (`NkiNoReorderInProgramOrder`): each instruction of a
+  only accesses through one tensor.
+- `NoReorder::ProgramOrder`: each instruction of a
   `no_reorder` block also follows the block's previous one, its loops' iterations included.
   The API page says the block guarantees operations "execute in program order"; the
   scheduling guide says only that it inserts "dependency edges between every instruction",
   without saying whether they are hardware semaphores or scheduling hints. A block orders
   nothing against the instructions before or after it.
-- `Reductions::MatmulAndAdd` (`NkiTensorTensorAddsCommute`), the baseline's: a
+- `Reductions::MatmulAndAdd`, the baseline's: a
   `tensor_tensor` add whose `dst` is one of its operands' regions is a `Reduction(Add)` too,
   as mamba's `scanC_accum` needs. `Reductions::Matmul` keeps it an ordinary read and write.
   Accumulations under `multiply` or `maximum` are ordinary under both: no sample relies on
   them commuting.
-- `OutOfBandDmas::Ordered` (`NkiOutOfBandDmasOrdered`): a DMA whose descriptors are
+- `OutOfBandDmas::Ordered`: a DMA whose descriptors are
   generated out of band (`dge_mode.none`, `ir::Descriptors::OutOfBand`) follows the DMAs it
   conflicts with as any other instruction does. The baseline's `Unordered` drops every
   dependency between two DMAs at least one of which is out of band, as AWS's own
@@ -532,29 +530,28 @@ Locations are disjoint address ranges, one per `Location` (`1 << 40` apart): HBM
 in `Space::Global`, SBUF and PSUM in `Space::Shared`. Each run is one byte-range access;
 an element of an unplaced tensor is one byte.
 
-## Assumptions
+## Ordering evidence
 
-Every verdict on an NKI kernel holds only under the assumptions below. The first table is
-what the Neuron compiler is taken to do: the docs say only that it synchronizes "based on
-data dependencies", so each is a named `Assumption` the event graph records, and the
-switchable ones are `OrderingPolicy` choices. Where the docs are silent, AWS's own samples
-are evidence: a sample that races without an assumption, and works, needs it. That is
+Every verdict on an NKI kernel holds only under the orders below, which the Neuron compiler
+is taken to enforce: the docs say only that it synchronizes "based on data dependencies",
+and the switchable ones are `OrderingPolicy` choices. Where the docs are silent, AWS's own
+samples are evidence: a sample that races without an order, and works, needs it. That is
 weaker than documentation (a racy kernel can pass tests by luck, and a sample shows only
-its own pattern), so the baseline takes exactly the assumptions some sample needs.
+its own pattern), so the baseline takes exactly the orders some sample needs.
 
-| Assumption (`Assumption::`) | In `BASELINE` | Evidence |
+| Order | In `BASELINE` | Evidence |
 |---|---|---|
-| `NkiReadAfterWriteOrder`: an instruction follows the latest earlier writer of what it reads | always | The docs' "based on data dependencies"; no sample is correct without it |
-| `NkiWriteAfterReadOrder`: an instruction follows the readers of what it writes since its latest write | always | Attention v10 (its PSUM bank reuse); v1 to v8a and the tutorials pass without it |
+| Read after write: an instruction follows the latest earlier writer of what it reads | always | The docs' "based on data dependencies"; no sample is correct without it |
+| Write after read: an instruction follows the readers of what it writes since its latest write | always | Attention v10 (its PSUM bank reuse); v1 to v8a and the tutorials pass without it |
 | Neither of the two across iterations of one `affine_range` | always | The `affine_range` docs: iterations have no loop-carried dependency |
-| `NkiMatmulAccumulationsCommute`: `nc_matmul` accumulations into one location run one at a time, in some order | always | The `affine_range` docs' example of an exempt associative reduction; the four tiled matmul tutorials |
-| `NkiTensorTensorAddsCommute`: so do `tensor_tensor` add accumulations | yes (`Reductions::MatmulAndAdd`) | The docs' "associative reductions"; mamba v1 to v3. Off: `Reductions::Matmul` |
-| `NkiHazardsByPlacedAddress`: hazards are tracked through the bytes `address=` tiles share | yes (`PlacedTiles::ByAddress`) | Attention v10 (`v_psum_t` and `qk_psum` share PSUM bank 0), and the compiler's own reuse of on-chip memory across tensors. Off: `ByTensor` |
-| `NkiWriteAfterWriteOrder`: a write follows the latest earlier writer of what it writes | no | None: no sample needs it. On: `WriteAfterWrite::Ordered` |
-| `NkiNoReorderInProgramOrder`: a `no_reorder` block's instructions run in program order | no | The API page says so, the scheduling guide leaves it open; no sample needs it. On: `NoReorder::ProgramOrder` |
-| `NkiOutOfBandDmasOrdered`: a `dge_mode.none` DMA is ordered against the DMAs it conflicts with | no | Contradicted by nkilib's `experimental/topk/gpsimd_topk.py`, whose store/reload race (wrong token ids at 128 ranks) was fixed by leaving the mode to the compiler. On: `OutOfBandDmas::Ordered` |
+| `nc_matmul` accumulations into one location run one at a time, in some order | always | The `affine_range` docs' example of an exempt associative reduction; the four tiled matmul tutorials |
+| So do `tensor_tensor` add accumulations | yes (`Reductions::MatmulAndAdd`) | The docs' "associative reductions"; mamba v1 to v3. Off: `Reductions::Matmul` |
+| Hazards are tracked through the bytes `address=` tiles share | yes (`PlacedTiles::ByAddress`) | Attention v10 (`v_psum_t` and `qk_psum` share PSUM bank 0), and the compiler's own reuse of on-chip memory across tensors. Off: `ByTensor` |
+| Write after write: a write follows the latest earlier writer of what it writes | no | None: no sample needs it. On: `WriteAfterWrite::Ordered` |
+| A `no_reorder` block's instructions run in program order | no | The API page says so, the scheduling guide leaves it open; no sample needs it. On: `NoReorder::ProgramOrder` |
+| A `dge_mode.none` DMA is ordered against the DMAs it conflicts with | no | Contradicted by nkilib's `experimental/topk/gpsimd_topk.py`, whose store/reload race (wrong token ids at 128 ranks) was fixed by leaving the mode to the compiler. On: `OutOfBandDmas::Ordered` |
 
-nkilib's comments also bear on `NkiHazardsByPlacedAddress`: `experimental/mla/glm/
+nkilib's comments also bear on tracking hazards by address: `experimental/mla/glm/
 glm_indexer_topk.py` says "`close_scope` releases addresses but the compiler cannot see that
 the next scope's tensor aliases the previous one", so a DMA in flight read the next
 iteration's writes. That is evidence for `PlacedTiles::ByTensor` over the baseline's
@@ -564,18 +561,17 @@ v10 is the only sample needing write-after-read and by-address tracking, and it 
 explanation the policies do not model: a `no_reorder` block also ordered after the code
 before it. A compiled NEFF would settle all of these.
 
-The second table is how kernels are modelled, the same under every policy. The four that
-limit what the race check covers are recorded in every NKI graph too (the recorder's
-`MODELLING`, ahead of the policy's), as AMD records `SingleWorkgroupAnalyzed`, so every
-verdict prints them; the rest only shape values, or only add conflicts.
+## Modelling limits
 
-| Modelling assumption | Effect |
+How kernels are modelled, the same under every policy:
+
+| Limit | Effect |
 |---|---|
-| One core, one kernel instance (`SingleNkiInstance`) | Races across cores or SPMD instances are not checked; the tracer launches without a grid (`nl.program_ndim()` 0, `num_programs` 1, `program_id` 0) |
-| Kernel arguments are distinct HBM tensors (`NkiArgumentsDistinct`) | An output aliasing an input is not modelled (R4) |
-| Instructions are unordered unless an assumption orders them | DMA asynchrony needs no model of its own |
-| An instruction reads all its operands before writing any (`NkiInstructionReadsBeforeWrites`) | Overlapping `src` and `dst` regions of one instruction read old values (R5, not checked against the hardware) |
-| Unplaced tiles never overlap; a tile declared in a loop iteration is that iteration's (`NkiCompilerAllocation`) | The compiler's own allocation is correct |
+| One core, one kernel instance | Races across cores or SPMD instances are not checked; the tracer launches without a grid (`nl.program_ndim()` 0, `num_programs` 1, `program_id` 0) |
+| Kernel arguments are distinct HBM tensors | An output aliasing an input is not modelled (R4) |
+| Instructions are unordered unless the policy orders them | DMA asynchrony needs no model of its own |
+| An instruction reads all its operands before writing any | Overlapping `src` and `dst` regions of one instruction read old values (R5, not checked against the hardware) |
+| Unplaced tiles never overlap; a tile declared in a loop iteration is that iteration's | The compiler's own allocation is correct |
 | Footprints are static: a gather reads its whole `data` and `index` regions | Over-approximates, so it can only add conflicts |
 | Values are exact reals; `dtype` only sizes placed tiles | `bfloat16` rounding is not checked, and reordered reductions give equal values |
 | `sbuf_fmax_bytes` is a Trn2 partition's 192 KiB | Bounds placed SBUF tiles; the docs do not state it |
