@@ -1,0 +1,23 @@
+[package]
+name = "revolta_py"
+version.workspace = true
+edition.workspace = true
+description = "Python bindings for the Revolta PTX analysis engine"
+
+[lib]
+name = "revolta"
+crate-type = ["cdylib"]
+
+[dependencies]
+revolta_common = { workspace = true, features = ["logging"] }
+revolta_equivalence.workspace = true
+revolta_expr.workspace = true
+revolta_graph.workspace = true
+revolta_graph_check.workspace = true
+revolta_lean = { workspace = true, features = ["logging"] }
+revolta_pipeline.workspace = true
+revolta_ptx_analysis.workspace = true
+revolta_spec.workspace = true
+revolta_trainium_analysis.workspace = true
+pyo3 = { version = "0.29", features = ["extension-module"] }
+log.workspace = true

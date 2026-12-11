@@ -1,0 +1,36 @@
+[package]
+name = "revolta_cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "revolta"
+path = "src/main.rs"
+
+[features]
+default = []
+logging = [
+    "revolta_equivalence/logging",
+    "revolta_graph_check/logging",
+    "revolta_pipeline/logging",
+    "revolta_ptx_analysis/logging",
+    "dep:env_logger",
+    "dep:log",
+]
+
+[dependencies]
+revolta_common.workspace = true
+revolta_equivalence.workspace = true
+revolta_expr.workspace = true
+revolta_graph.workspace = true
+revolta_graph_check.workspace = true
+revolta_pipeline.workspace = true
+revolta_ptx_analysis.workspace = true
+revolta_spec.workspace = true
+revolta_viz.workspace = true
+
+anyhow.workspace = true
+clap.workspace = true
+env_logger = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+

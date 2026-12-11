@@ -1,18 +1,18 @@
-import volta
+import revolta
 
 spec = "dim N; array a[N]; array b[N]; array out[N]; out[i] = a[i] + b[i];"
 size = 64
-config = volta.Config(block=(size, 1, 1))
+config = revolta.Config(block=(size, 1, 1))
 for name, base, kind in (
-    ("a", 0x10000, volta.ArrayKind.Input),
-    ("b", 0x20000, volta.ArrayKind.Input),
-    ("out", 0x30000, volta.ArrayKind.Output),
+    ("a", 0x10000, revolta.ArrayKind.Input),
+    ("b", 0x20000, revolta.ArrayKind.Input),
+    ("out", 0x30000, revolta.ArrayKind.Output),
 ):
-    config.add_array(volta.ArrayDef(name, base, 4, size, kind))
-    config.add_param(volta.Param.array_ptr(name))
+    config.add_array(revolta.ArrayDef(name, base, 4, size, kind))
+    config.add_param(revolta.Param.array_ptr(name))
 
-result = volta.solve(
-    "crates/volta_pipeline/tests/amd/success/add.s",
+result = revolta.solve(
+    "crates/revolta_pipeline/tests/amd/success/add.s",
     config,
     spec=spec,
     dims={"N": size},

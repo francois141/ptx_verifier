@@ -8,7 +8,7 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "volta",
+    "revolta",
 ]
 
 [[package]]
@@ -37,9 +37,9 @@ wheels = [
 ]
 
 [[package]]
-name = "volta"
+name = "revolta"
 version = "0.1.0"
-source = { editable = "crates/volta_py" }
+source = { editable = "crates/revolta_py" }
 
 [package.dev-dependencies]
 dev = [

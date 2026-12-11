@@ -1,10 +1,10 @@
-import volta
+import revolta
 
 spec = "dim N; array a[N]; array b[N]; array out[N]; out[i] = a[i] + b[i];"
 
 # Trainium reads the 16 x 16 tensor shapes from the kernel, so no config is needed.
-result = volta.solve(
-    "crates/volta_pipeline/tests/trainium/success/add.py",
+result = revolta.solve(
+    "crates/revolta_pipeline/tests/trainium/success/add.py",
     spec=spec,
     dims={"N": 256},
 )

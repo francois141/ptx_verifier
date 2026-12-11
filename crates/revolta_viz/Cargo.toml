@@ -1,0 +1,12 @@
+[package]
+name = "revolta_viz"
+version.workspace = true
+edition.workspace = true
+description = "Event-graph viewer: exports candidate-execution graphs and serves a web UI over them"
+
+[dependencies]
+revolta_expr.workspace = true
+revolta_graph.workspace = true
+revolta_graph_check.workspace = true
+
+id_collections.workspace = true

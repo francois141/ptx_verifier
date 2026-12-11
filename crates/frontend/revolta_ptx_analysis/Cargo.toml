@@ -1,0 +1,17 @@
+[package]
+name = "revolta_ptx_analysis"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+logging = ["revolta_common/logging"]  # Full logging when enabled
+
+[dependencies]
+revolta_common.workspace = true
+revolta_expr.workspace = true
+revolta_graph.workspace = true
+
+id_collections.workspace = true
+serde.workspace = true
+serde_json.workspace = true
