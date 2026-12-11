@@ -1,5 +1,0 @@
-# Each core nkilib kernel not yet checked, at one call: the first stage that stops it
-# (trace, lower, run) and why, or its graph's verdict under BASELINE and with write
-# after write ordered (WAW).
-rmsnorm_quant row [1, 4, 256]
-    trace: nkilib/core/rmsnorm/rmsnorm_quant.py:506: unsupported: reinterpreting a tensor's bits as another dtype is not modelled

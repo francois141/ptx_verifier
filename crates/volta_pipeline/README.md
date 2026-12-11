@@ -72,9 +72,8 @@ only inline unit tests of their internals.
   on the other side must be refuted. A launch whose output is larger than its input must
   be rejected: CK's output buffer bound drops four of its nine stores, and the spec check
   reports those outputs as never written. The `volta solve` launch files
-  `examples/lean/avgpool2d_amd*.json`, `fmha_amd*.json`, `gemm_amd.json` and
-  `gemm_sigmoid_amd.json` must equal the argument builders' parameters for their launches
-  (`VOLTA_BLESS=1` rewrites them). `just amd` runs them.
+  `tests/amd/composable_kernel/ck_{avgpool2d,fmha,gemm}*.launch.json` must equal the
+  argument builders' parameters for their launches (`VOLTA_BLESS=1` rewrites them). `just amd` runs them.
 - `amd/graph_tests.rs`: LDS reuse and pending-read races in workgroup 0. CK GEMM compares
   one and three K tiles over the same LDS storage, and its main loop also verifies at
   K=200 and 64 x 64 x 256. CK attention verifies with all four waves writing and reading
@@ -188,26 +187,8 @@ only inline unit tests of their internals.
   columns); it is refuted against the spec given one other offset and against the
   ungathered `data[:, i]`.
   Functional equivalence only; `just trainium` runs them in release.
-- `trainium/nkilib_tests.rs` and its modules in `trainium/nkilib_tests/`: nkilib's kernels,
-  traced under CPython through the wrappers in `external/trainium/nkilib/` from nki-library
-  at the commit its `nki-library.commit` names. `just nkilib` fetches that commit into
-  `target/nkilib`; without it, every test of the suite fails with a message naming `just
-  nkilib`. In `bugs`, each buggy call fails: `max_pooling_3d` (F7) with a
-  `ClobberedRead`, refuted on 40 outputs when the shared bytes are read; `conv3d`'s fallback
-  path (F9) with an `UninitializedRead`; `conv3d_bwd`'s `dx` (F11) refuted on every element,
-  or leaving a depth plane unwritten; and `conv3d_temporal_unroll` (F12) refuted on every
-  output. Each `*_fixed.py` wrapper applies `fixes.py`'s proposed fix as the module is
-  imported, and the same call must be proved equal to its spec and race free with write
-  after write ordered. `layers`, `norms`, `elementwise`, `pooling` and `conv` hold the
-  thirty kernels found correct: each call is proved equal to its spec on every element and race free.
-  `elementwise` also pins F14, suspected: with hazards tracked per tensor only, `batch_norm_bwd`'s
-  dx phase races phase 1 through the tiles it reuses (nine conflicts), and `batch_norm_bwd_fixed.py`,
-  keeping phase 1's tiles live, is equal and race free.
-  `triage` runs one call of each core kernel not yet checked as far as it gets (traced,
-  lowered, run, its graph's verdict) and compares the table with
-  `external/trainium/nkilib/triage.txt` (`VOLTA_BLESS=1` rewrites it).
-  `external/trainium/nkilib/README.md` describes each bug and lists each correct kernel's
-  calls. About 30 s in release, through `just trainium`, which fetches nki-library first.
+- nkilib's kernels (the bugs Volta found and the kernels found correct) are checked in
+  `revolta_tests`'s `trainium/`, through `volta.trace_nki`.
 - the PTX suites below, over `tests/common/`.
 
 ### How a test runs
