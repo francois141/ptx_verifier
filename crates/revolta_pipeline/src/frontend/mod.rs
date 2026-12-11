@@ -9,7 +9,7 @@ use revolta_common::span::Span;
 use revolta_expr::lower::Lowering;
 use revolta_expr::{FullOutputs, SymbolicOutputs};
 use revolta_graph::EventGraph;
-use revolta_graph_check::{Deadlock, GraphConclusion, GraphReport, PropertySummary};
+use revolta_graph::{Deadlock, GraphConclusion, GraphReport, PropertySummary};
 use revolta_ptx_analysis::AnalysisConfig;
 
 use crate::aggregate::{Decision, GraphBranch, KernelEvidence, decide};

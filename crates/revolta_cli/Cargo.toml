@@ -11,7 +11,7 @@ path = "src/main.rs"
 default = []
 logging = [
     "revolta_equivalence/logging",
-    "revolta_graph_check/logging",
+    "revolta_graph/logging",
     "revolta_pipeline/logging",
     "revolta_ptx_analysis/logging",
     "dep:env_logger",
@@ -23,7 +23,6 @@ revolta_common.workspace = true
 revolta_equivalence.workspace = true
 revolta_expr.workspace = true
 revolta_graph.workspace = true
-revolta_graph_check.workspace = true
 revolta_pipeline.workspace = true
 revolta_ptx_analysis.workspace = true
 revolta_spec.workspace = true

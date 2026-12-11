@@ -3,7 +3,7 @@
 //! takes no launch. The graph branch checks the event graph of its instructions under
 //! `OrderingPolicy::BASELINE`: read after write and write after read, by address.
 
-use revolta_graph_check::check_graph;
+use revolta_graph::check_graph;
 use revolta_ptx_analysis::AnalysisConfig;
 use revolta_trainium_analysis::frontend::error::ParseError;
 use revolta_trainium_analysis::frontend::parse::{asserted_shapes, parse_kernel};

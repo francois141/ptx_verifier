@@ -16,7 +16,7 @@ artifacts and never call each other or the stage.
 ## API
 
 - **`verify_kernel(module, kernel, config) -> KernelVerification`**
-  (`kernel.rs`): runs the analysis, then `revolta_graph_check::check_graph` on its
+  (`kernel.rs`): runs the analysis, then `revolta_graph::check_graph` on its
   graph. Returns the analysis result with the graph report, and how long each took
   (`execute_time`, `graph_time`).
 - **`check_equivalence(...) -> EquivalenceVerdict`** (`equivalence.rs`): runs

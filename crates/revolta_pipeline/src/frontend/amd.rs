@@ -8,7 +8,7 @@ use revolta_amd_analysis::{
     ArrayDef, ArrayKind, Element, OutputType, Terminal, WorkgroupLaunch, analyze,
 };
 use revolta_common::logging::info;
-use revolta_graph_check::check_graph;
+use revolta_graph::check_graph;
 use revolta_ptx_analysis::{AnalysisConfig, ParamValue};
 
 use super::{Frontend, FrontendError, GraphEvidence, KernelRun, Solvers, only_kernel};

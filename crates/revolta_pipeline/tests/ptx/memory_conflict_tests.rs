@@ -4,7 +4,7 @@
 use crate::common;
 
 use revolta_graph::{AccessMode, AsyncOpKind, Space};
-use revolta_graph_check::races::conflict::{ByteLocation, ConflictKind, Location};
+use revolta_graph::{ByteLocation, ConflictKind, Location};
 use revolta_ptx_analysis::{
     AnalysisConfig, ArrayDef, ArrayKind, FieldValue, ParamValue, StructField, TensorElemType,
     TensorFillMode, TensorInterleaveLayout, TensorMapMode, TensorMapValue, TensorSwizzleAtomicity,

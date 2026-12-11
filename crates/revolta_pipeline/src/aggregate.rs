@@ -1,7 +1,7 @@
 //! Aggregation: the only place the two branches' results meet.
 
 use revolta_graph::Assumption;
-use revolta_graph_check::{GraphConclusion, GraphReport};
+use revolta_graph::{GraphConclusion, GraphReport};
 
 use crate::equivalence::EquivalenceVerdict;
 

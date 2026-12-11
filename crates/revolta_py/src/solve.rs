@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use revolta_equivalence::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
 use revolta_expr::symbolic_simplified::rewrite::Rewrites;
-use revolta_graph_check::GraphConclusion;
+use revolta_graph::GraphConclusion;
 use revolta_pipeline::{GraphEvidence, Isa, KernelRun, Solver, Solvers, Spec};
 use revolta_ptx_analysis::AnalysisConfig;
 

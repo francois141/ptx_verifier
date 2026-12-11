@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 use revolta_equivalence::EquivCheckOptions;
 use revolta_expr::{FullOutputs, SymbolicOutputs};
 use revolta_graph::ExecContext;
-use revolta_graph_check::{GraphConclusion, check_graph};
+use revolta_graph::{GraphConclusion, check_graph};
 use revolta_pipeline::{EquivalenceVerdict, check_equivalence};
 use revolta_trainium_analysis::frontend::ast::Kernel;
 use revolta_trainium_analysis::frontend::parse::{Constant, KernelCall, TileSizes};
