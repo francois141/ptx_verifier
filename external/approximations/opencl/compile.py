@@ -4,8 +4,8 @@
     python3 compile.py [--clang PATH] [CASE...]
 
 Each case is `<case>.s`, a SIZE x SIZE x SIZE GEMM with the activation fused, on one workgroup,
-compiled with -cl-fast-relaxed-math and denormals kept (as the AMD `sigmoid.cl` fixture), so every
-exp and log carries clang's denormal guard, and `<case>.launch.json`, naming ../specs/<spec>.spec.
+compiled with -cl-fast-relaxed-math (but for PRECISE's) and denormals kept (as the AMD `sigmoid.cl`
+fixture), so every exp and log carries clang's denormal guard, and `<case>.launch.json`, naming ../specs/<spec>.spec.
 The kernel takes M, N and K as arguments, so `launch` gives any size. The compiler is LLVM's
 clang 21 (Apple's lacks the AMDGPU target).
 """
@@ -34,20 +34,26 @@ CASES = {
     "fast_gelu": "gelu_tanh",
     "gelu": "gelu_erf",
     "sigmoid": "sigmoid",
+    "sigmoid_precise": "sigmoid",
     "silu": "silu",
+    "swish": "silu",
     "tanh": "tanh",
     "softrelu": "softplus",
+    "softplus_threshold": "softplus_threshold",
 }
+
+# The cases compiled without -cl-fast-relaxed-math, as CK's sigmoid_precise is without -ffast-math.
+PRECISE = {"sigmoid_precise"}
 
 FLAGS = [
     "-x", "cl", "-cl-std=CL1.2", "--target=amdgcn-amd-amdhsa", "-mcpu=gfx950", "-nogpulib",
     "-O2", "-g0", "-fno-verbose-asm", "-Xclang", "-target-feature", "-Xclang", "-xnack",
-    "-cl-fast-relaxed-math",
 ]
 
 
 def compile_case(clang: str, case: str) -> str:
-    command = [clang, *FLAGS, f"-DACTIVATION={case}", "-S", "activations.cl", "-o", "-"]
+    fast_math = [] if case in PRECISE else ["-cl-fast-relaxed-math"]
+    command = [clang, *FLAGS, *fast_math, f"-DACTIVATION={case}", "-S", "activations.cl", "-o", "-"]
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(f"{case}: clang failed:\n{result.stderr}")

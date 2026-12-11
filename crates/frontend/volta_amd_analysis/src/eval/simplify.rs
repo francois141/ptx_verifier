@@ -47,6 +47,18 @@ pub(super) fn xor(arena: &mut ExprArena, a: ExprId, b: ExprId) -> ExprId {
     }
 }
 
+/// `bit` where `condition` holds: `q` of `condition && q`, and true of `condition` itself.
+pub(super) fn assuming(arena: &mut ExprArena, condition: ExprId, bit: ExprId) -> ExprId {
+    if same(arena, bit, condition) {
+        return arena.bool_val(true);
+    }
+    match *arena.node(bit) {
+        ExprNode::And(a, b) if same(arena, a, condition) => b,
+        ExprNode::And(a, b) if same(arena, b, condition) => a,
+        _ => bit,
+    }
+}
+
 /// Whether `a` and `b` are one predicate: the same node, or negations of one.
 pub(super) fn same(arena: &ExprArena, a: ExprId, b: ExprId) -> bool {
     match (arena.node(a), arena.node(b)) {

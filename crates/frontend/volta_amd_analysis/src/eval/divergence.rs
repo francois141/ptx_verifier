@@ -82,7 +82,7 @@ impl Interpreter<'_> {
             .collect();
         let before = self.waves[wave]
             .registers
-            .guard(&self.arena, &lanes, &conditions);
+            .guard(&mut self.arena, &lanes, &conditions);
 
         self.execute_for_workgroups(wave, instruction)?;
 

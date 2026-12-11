@@ -72,6 +72,10 @@ CASES = {
     "softrelu": Case(
         f"{CK_OPS}::SoftRelu", "softplus", "CK's SoftRelu (softplus), alpha 1", (("alpha", 1.0),)
     ),
+    "softplus_threshold": Case(
+        "pytorch::SoftplusThreshold", "softplus_threshold",
+        "PyTorch's Softplus, beta 1 and threshold 20",
+    ),
 }
 
 

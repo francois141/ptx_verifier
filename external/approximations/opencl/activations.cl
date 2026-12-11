@@ -47,11 +47,19 @@ static inline float act_gelu(float x) { return 0.5f * x * (1.0f + ocml_erf(0.707
 
 static inline float act_sigmoid(float x) { return 1.0f / (1.0f + exp(-x)); }
 
+// compile.py builds this case without -cl-fast-relaxed-math, as CK's sigmoid_precise: clang
+// expands __builtin_expf with its range reduction, where OpenCL's exp would call the library.
+static inline float act_sigmoid_precise(float x) { return 1.0f / (1.0f + __builtin_expf(-x)); }
+
 static inline float act_silu(float x) { return x * (1.0f / (1.0f + exp(-x))); }
+
+static inline float act_swish(float x) { return x / (1.0f + exp(-1.0f * x)); }
 
 static inline float act_tanh(float x) { return ocml_tanh(x); }
 
 static inline float act_softrelu(float x) { return log(1.0f + exp(x * 1.0f)) / 1.0f; }
+
+static inline float act_softplus_threshold(float x) { return x > 20.0f ? x : log(1.0f + exp(x)); }
 
 #define THREADS 64
 #define CONCAT(a, b) a##b

@@ -41,16 +41,19 @@ against the kernel descriptor's argument size.
 | `swish` | `Swish`, beta 1 | `v_exp_f32` of `-beta * x`, `v_rcp_f32` | `silu` |
 | `tanh` | `TanH` | OCML's `tanh`: a polynomial below 0.625, `1 - 2 / (e^2x + 1)` above | `tanh` |
 | `softrelu` | `SoftRelu`, alpha 1 | `v_exp_f32`, `v_log_f32` times `ln 2` | `softplus` |
+| `softplus_threshold` | `pytorch::SoftplusThreshold`, beta 1 and threshold 20 | exec-masked branches around `SoftRelu`'s code | `softplus_threshold` |
 
 `activations.hpp` holds the PyTorch activations CK has no operation for, written as PyTorch's
 CUDA functors write them in the form of CK's `unary_element_wise_operation.hpp`, their `expm1` as
-CK's `math::exp` minus 1, and Softshrink's nested ternary as `max` and `min`: clang compiles the
-ternary to exec-masked branches (`s_and_saveexec_b64`, `s_cbranch_execz`), control flow on the
-data that Volta cannot follow. `ocml.hpp` defines the ROCm device-library functions the operations call
-(`-nogpulib` omits that library): `exp`, `log` and the native reciprocal as the compiler builtins
-hipcc links under `-ffast-math`, which lower to `v_exp_f32`, `v_log_f32` and `v_rcp_f32`, and OCML's
-`expm1`, `tanh` and `erf` algorithms (`expm1F.cl`, `tanhF.cl`, `erfF.cl`), which branch on their
-argument's magnitude. CK's `FastGelu` is PyTorch's tanh GELU in sigmoid form,
+CK's `math::exp` minus 1, Softshrink's nested ternary as `max` and `min`, and PyTorch's
+thresholded Softplus, its `log1p` as `log` of 1 plus the exponential. clang compiles a ternary on
+the data to exec-masked branches (`s_and_saveexec_b64`, `s_cbranch_execz`), which the AMD frontend
+runs as selects on each lane's predicate. `ocml.hpp` defines the ROCm device-library functions the
+operations call (`-nogpulib` omits that library): `exp`, `log` and the native reciprocal as the
+compiler builtins hipcc links under `-ffast-math`, which lower to `v_exp_f32`, `v_log_f32` and
+`v_rcp_f32`, and OCML's `expm1`, `tanh` and `erf` algorithms (`expm1F.cl`, `tanhF.cl`,
+`erfF.cl`), which branch on their argument's magnitude and which `volta_expr`'s rewrites
+recognize by their coefficients. CK's `FastGelu` is PyTorch's tanh GELU in sigmoid form,
 `x / (1 + exp(-2 * 0.797885 * x * (1 + 0.0447149 * x^2)))`, its constants rounded to six digits.
 
 ## Building

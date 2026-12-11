@@ -80,4 +80,16 @@ struct Selu
     }
 };
 
+// Softplus as PyTorch's softplus_kernel computes it (beta 1, threshold 20): x above the threshold,
+// else log1p(exp(x)), its log1p as CK's math::log of 1 plus the exponential.
+struct SoftplusThreshold
+{
+    template <typename T>
+    __host__ __device__ void operator()(T& y, const T& x) const
+    {
+        static_assert(ck::is_same_v<T, float>, "fp32 only");
+        y = x > 20.0f ? x : ck::math::log(1.0f + ck::math::exp(x));
+    }
+};
+
 } // namespace pytorch

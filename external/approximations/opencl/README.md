@@ -9,7 +9,7 @@ every row. Each case runs at M = N = K = 128 (16,384 outputs) against its
 
 | Setting | Value |
 |---|---|
-| Compiler | LLVM clang 21.1.8, `-x cl -cl-std=CL1.2 -mcpu=gfx950 -nogpulib -O2 -cl-fast-relaxed-math`, xnack off |
+| Compiler | LLVM clang 21.1.8, `-x cl -cl-std=CL1.2 -mcpu=gfx950 -nogpulib -O2 -cl-fast-relaxed-math` (`sigmoid_precise` without it, its `exp` as `__builtin_expf`), xnack off |
 | Denormals | kept (no `-cl-denorms-are-zero`), as the AMD `sigmoid.cl` fixture |
 | Launch | 1 workgroup of 64 work-items; M, N and K are kernel arguments |
 
@@ -30,32 +30,27 @@ allowed (`-cl-fast-relaxed-math`) and f32 denormals kept, clang guards them: `ex
 `u < -87.3365` (a result below 2^-126) is `f32(e^-64) * exp(u + 64)`, and `log` scales an input
 below 2^-126 by 2^32 and subtracts `32 ln 2`. Flushing denormals (`-cl-denorms-are-zero`, or HIP's
 `-fgpu-flush-denormals-to-zero` as CK builds) removes both. Every activation calling `exp` has the
-guard: sigmoid, silu, celu, selu, fast_gelu, gelu, tanh and softrelu (also the `log` guard).
+guard: sigmoid, silu, swish, celu, selu, fast_gelu, gelu, tanh, softrelu and softplus_threshold
+(the last two also the `log` guard). `volta_expr`'s `denormal_exp` and `denormal_log` rewrites read
+each guard as the function it guards.
 
 ## Verdicts
 
 `prove.py` writes [`REPORT.md`](REPORT.md): per case, the canonical solver's verdict at 128 x 128 x
 128 (at most 120 s), Lean's result at 8 x 8 x 8, and which of them verified it.
 
-| Case | Spec | Canonical solver | Lean, within 1/1000 |
-|---|---|---|---|
-| `relu`, `leaky_relu`, `hardtanh`, `hardsigmoid`, `hardswish`, `softshrink` | same name | ACCEPT | - |
-| `sigmoid`, `silu`, `celu` | same name | UNKNOWN | challenge |
-| `fast_gelu` | `gelu_tanh` | skipped by default | challenge |
-| `selu`, `elu`, `tanh`, `gelu` | same name, `gelu_erf` | UNKNOWN (aborted) | none |
-| `softrelu` | `softplus` | UNKNOWN (aborted) | none |
+| Case | Spec | Canonical solver |
+|---|---|---|
+| `relu`, `leaky_relu`, `hardtanh`, `hardsigmoid`, `hardswish`, `softshrink` | same name | ACCEPT |
+| `sigmoid`, `sigmoid_precise`, `silu`, `swish`, `celu`, `selu`, `elu`, `tanh` | same name, `silu` for `swish` | ACCEPT |
+| `fast_gelu`, `gelu` | `gelu_tanh`, `gelu_erf` | ACCEPT |
+| `softrelu`, `softplus_threshold` | `softplus`, `softplus_threshold` | ACCEPT |
 
-Over the reals `f32(e^-64) != e^-64`, so a guarded `exp` is not the spec's: the solver neither
-proves nor refutes sigmoid, silu and celu. The kernel is within about 3e-8 relative of the spec past
-the bound, so `prove.py` claims each output within 1/1000 and has Claude Code prove it in Lean.
-`fast_gelu`'s guard hides the sigmoid form of GELU from the rewrite that equates CK's rounded
-constants (0.797885, 0.035677) with PyTorch's, so the solver expands the cube of every 128-term dot
-product, far past its time limit: `prove.py` skips it unless named. It is within about 2.1e-7 of the
-spec, so Lean can prove it within 1/1000.
-
-clang compiles `selu`'s and `elu`'s ternaries to exec-masked branches (`s_and_saveexec_b64`),
-control flow on the data Volta cannot follow, where it gives CK's HIP `selu` a `v_cndmask_b32`;
-OCML's `tanh` and `erf` branch on the argument's magnitude, as in CK; `softrelu`'s `log` guard
-selects between the integers 0 and 32, which the AMD frontend cannot type. None of them reaches
-extraction. `leaky_relu`, with a literal alpha, is a select between `x` and `0.01 * x`, which Volta
-proves, where CK's argument alpha selects between the constant multipliers 1 and alpha.
+Every case is accepted with `volta_expr`'s rewrites: the denormal guards of `exp` and `log` as the
+functions they guard, OCML's `expm1`, `tanh` and `erf` as the functions they approximate
+(recognized by their f32 coefficients), and `fast_gelu`'s sigmoid form as the tanh GELU. clang
+compiles `selu`'s, `elu`'s and `softplus_threshold`'s ternaries, and OCML's branches on the
+argument's magnitude, to exec-masked branches (`s_and_saveexec_b64`), which the AMD frontend runs as
+selects on each lane's predicate. `leaky_relu`, with a literal alpha, is a select between `x` and
+`0.01 * x`, where CK's argument alpha selects between the constant multipliers 1 and alpha; both
+are read as LeakyReLU.
