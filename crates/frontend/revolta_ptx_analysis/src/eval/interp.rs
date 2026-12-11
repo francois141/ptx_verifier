@@ -37,7 +37,7 @@ use crate::ir::{
     Operand, TensormapFence,
 };
 use revolta_common::logging::{info, warn};
-use revolta_expr::arithmetic::reading::{lut, select};
+use revolta_expr::arithmetic::{lut, select};
 use revolta_expr::symbolic_full::{
     ExprArena, ExprId, ExprNode, PrmtSelector, Real, StringId, Type, Width,
 };

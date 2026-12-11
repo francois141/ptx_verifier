@@ -1,6 +1,6 @@
 //! The value of a 32-bit word as registers and memory hold it.
 
-use revolta_expr::arithmetic::reading::encoding::{self, FloatFormat};
+use revolta_expr::arithmetic::encoding::{self, FloatFormat};
 use revolta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Real, Type, Width};
 use revolta_graph::StoredValue;
 

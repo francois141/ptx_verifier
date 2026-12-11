@@ -1,8 +1,8 @@
 //! Each operation's value, computed as it is built by lowering it over placeholders.
 
 use super::node::{ExprArena, ExprId, ExprNode, Type};
-use crate::arithmetic::lowering::lower_operation;
 use crate::lower::{Lowering, raise_real};
+use crate::lowering::lower_operation;
 use crate::symbolic_simplified as simplified;
 
 impl ExprArena {

@@ -1,4 +1,4 @@
-use revolta_expr::arithmetic::reading::select;
+use revolta_expr::arithmetic::select;
 use revolta_expr::symbolic_full::{ExprArena, Type, Width};
 
 /// `0 < x ? x : 0` is `max(0, x)`, `x < 4 ? x : 4` is `min(4, x)` and `x == y ? y : x` is `x`,

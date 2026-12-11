@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use id_collections::IdVec;
-use revolta_expr::arithmetic::reading::encoding::F8Format;
+use revolta_expr::arithmetic::encoding::F8Format;
 
 use crate::frontend::ast::{Counter, Instruction, Kernel, Operand, RegFile, SdwaSel};
 use crate::ir::{
