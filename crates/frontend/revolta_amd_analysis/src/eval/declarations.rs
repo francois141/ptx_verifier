@@ -1,7 +1,7 @@
-//! What the gfx950 ISA orders beyond the synchronization the graph records, declared over the
-//! events' properties (`revolta_graph::Declaration`): the graph checks know no AMD rule but these.
+//! What gfx950 hardware orders beyond the synchronization the graph records, declared over the
+//! events' properties (`revolta_graph::InOrder`). The ISA adds no custom check.
 
-use revolta_graph::{GraphBuilder, InOrder, Key, Pattern, Provenance, Scope, Value};
+use revolta_graph::{GraphBuilder, InOrder, Key, Pairing, Pattern, Provenance, Value};
 
 /// The graph builder of an AMD run, every declaration made.
 pub(super) fn graph_builder(provenance: Provenance) -> GraphBuilder {
@@ -13,7 +13,7 @@ pub(super) fn graph_builder(provenance: Provenance) -> GraphBuilder {
         name: "a wave's DS instructions, which the LDS performs in issue order".to_string(),
         first: ds.clone(),
         second: ds,
-        scope: Scope::SameValue(Key::ISSUER),
+        scope: Pairing::SameValue(Key::ISSUER),
         through: None,
     });
     graph

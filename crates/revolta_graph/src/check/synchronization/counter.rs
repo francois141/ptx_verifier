@@ -1,35 +1,11 @@
-//! The counted synchronization objects and how each contribution moves their counter.
-//!
-//! A generation of a counted object holds a potential `Φ = λ·r + t`: `r` arrivals and `t`
-//! transaction bytes pending. It starts at `λ·n` and completes when `Φ` reaches 0. Each update
-//! adds its weight `λ·Δr + Δt`. With `λ` above every byte total of the generation, `|t| < λ`,
-//! so `Φ = 0` exactly when `r = 0` and `t = 0`, and `Φ ≤ 0` exactly when `r < 0`, or `r = 0`
-//! and `t ≤ 0`.
+//! The counted synchronization objects, which reuse one counter across generations, and the
+//! contributions that move it. How far each moves it is the producer's declaration (a `PREFIX`
+//! check's deltas), not the graph's.
 
 use crate::{
-    BarrierArrivals, ContributionKind, EventGraph, EventId, GenerationId, GenerationKind,
-    SyncObjectId, SyncObjectKind,
+    ContributionKind, EventGraph, EventId, GenerationId, GenerationKind, SyncObjectId,
+    SyncObjectKind,
 };
-
-/// One update of a generation's counter: the event that performs it and its weight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Update {
-    pub event: EventId,
-    pub weight: i128,
-}
-
-/// A counted generation's initial potential and its updates of nonzero weight, in trace order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Counter {
-    pub initial: i128,
-    pub updates: Vec<Update>,
-}
-
-impl Counter {
-    pub fn total(&self) -> i128 {
-        self.initial + self.updates.iter().map(|u| u.weight).sum::<i128>()
-    }
-}
 
 /// Whether `object` reuses a counter across generations: named barriers, mbarrier lifetimes
 /// and the cluster barrier.
@@ -42,63 +18,30 @@ pub fn is_counted(kind: &SyncObjectKind) -> bool {
     )
 }
 
-/// The counter of generation `g`; `None` for an uncounted generation (collectives, group
-/// waits, NKI dependencies) and for an mbarrier's pre-init phase, complete at its `init`.
-pub fn counter(graph: &EventGraph, g: GenerationId) -> Option<Counter> {
+/// The events that move generation `g`'s counter, in contribution order: none for an uncounted
+/// generation (collectives, group waits, NKI dependencies) or an mbarrier's pre-init phase.
+pub fn updates(graph: &EventGraph, g: GenerationId) -> Vec<EventId> {
     let generation = graph.generation(g);
-    let contributions = &generation.contributions;
-    let threads = i128::from(graph.threads());
-    let (initial, lambda) = match (generation.kind, &graph.object(generation.object).kind) {
-        (
-            GenerationKind::MbarrierPhase,
-            SyncObjectKind::Mbarrier {
-                expected_arrivals, ..
-            },
-        ) => {
-            let (mut announced, mut completed) = (0i128, 0i128);
-            for c in contributions {
-                match c.kind {
-                    ContributionKind::Arrival { expect_tx, .. } => {
-                        announced += i128::from(expect_tx)
-                    }
-                    ContributionKind::ExpectTx { bytes } => announced += i128::from(bytes),
-                    ContributionKind::CompleteTx { bytes } => completed += i128::from(bytes),
-                    ContributionKind::AsyncCompletion { tx_bytes, .. } => {
-                        completed += i128::from(tx_bytes)
-                    }
-                    _ => {}
-                }
-            }
-            let lambda = 1 + announced.max(completed);
-            (lambda * i128::from(*expected_arrivals), lambda)
-        }
-        (GenerationKind::Barrier { arrivals }, _) => match arrivals {
-            BarrierArrivals::FullCta => (threads, 1),
-            BarrierArrivals::Count(n) => (i128::from(n), 1),
-        },
-        (GenerationKind::ClusterBarrierPhase, _) => (threads, 1),
-        _ => return None,
+    let counted = matches!(
+        generation.kind,
+        GenerationKind::MbarrierPhase
+            | GenerationKind::Barrier { .. }
+            | GenerationKind::ClusterBarrierPhase
+    );
+    let moves = |kind: ContributionKind| match kind {
+        ContributionKind::Blocking | ContributionKind::Exited => true,
+        ContributionKind::Arrival {
+            count, expect_tx, ..
+        } => count != 0 || expect_tx != 0,
+        ContributionKind::ExpectTx { bytes } | ContributionKind::CompleteTx { bytes } => bytes != 0,
+        ContributionKind::AsyncCompletion { tx_bytes, .. } => tx_bytes != 0,
+        ContributionKind::FenceRelease => false,
     };
-    let updates = contributions
-        .iter()
-        .filter_map(|c| {
-            let weight = match c.kind {
-                ContributionKind::Blocking | ContributionKind::Exited => -lambda,
-                ContributionKind::Arrival {
-                    count, expect_tx, ..
-                } => i128::from(expect_tx) - lambda * i128::from(count),
-                ContributionKind::ExpectTx { bytes } => i128::from(bytes),
-                ContributionKind::CompleteTx { bytes } => -i128::from(bytes),
-                ContributionKind::AsyncCompletion { tx_bytes, .. } => -i128::from(tx_bytes),
-                ContributionKind::FenceRelease => return None,
-            };
-            (weight != 0).then_some(Update {
-                event: c.event,
-                weight,
-            })
-        })
-        .collect();
-    Some(Counter { initial, updates })
+    let contributions = generation.contributions.iter();
+    contributions
+        .filter(|c| counted && moves(c.kind))
+        .map(|c| c.event)
+        .collect()
 }
 
 /// Each counted object's generations in order: an mbarrier's pre-init phase, then its phases

@@ -1,16 +1,17 @@
-//! Key/value properties of events, and what a producer declares over them.
+//! Key/value properties of events, and the hardware orders a producer declares over them.
 //!
 //! Every event has the *intrinsic* properties [`EventGraph::property`] derives from the graph
 //! (the `Key` constants below); a producer adds its own with
-//! [`crate::GraphBuilder::annotate`]. It then declares, with [`crate::GraphBuilder::declare`],
-//! the [`Declaration`]s of its ISA: ordering [`Rule`]s and pairs its hardware performs
-//! [`InOrder`]. The graph only stores declarations;
-//! [`crate::check`] enforces them and has no per-ISA knowledge of its own.
+//! [`crate::GraphBuilder::annotate`]. Over them it declares, with
+//! [`crate::GraphBuilder::declare`], the pairs its hardware performs [`InOrder`]: causal order
+//! the graph's edges do not show. What a program must establish is a custom check
+//! ([`crate::labels`]), not a declaration.
 
 use std::borrow::Cow;
 
 use crate::graph::EventGraph;
 use crate::ids::EventId;
+use crate::labels::Placement;
 use crate::model::{
     AccessMode, EventKind, ExecContext, FenceKind, Footprint, OrderingKind, Proxy, Space,
 };
@@ -124,21 +125,11 @@ impl Pattern {
 
 /// Which pairs of matching events a declaration relates.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Scope {
+pub enum Pairing {
     /// Events whose footprints ([`EventGraph::footprint`]) overlap in one space.
     Overlap,
     /// Events carrying `key` with one value.
     SameValue(Key),
-}
-
-/// Which thread a path step must run on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    Anywhere,
-    /// The thread the rule's first event acts for.
-    OnFirst,
-    /// The thread the rule's second event acts for.
-    OnSecond,
 }
 
 /// A value a path step must share with one end of the pair.
@@ -176,29 +167,6 @@ impl Step {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Path(pub Vec<Step>);
 
-/// What a rule requires of a first event `a` and a second event `b` in scope, `a` earlier in
-/// the trace.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Requirement {
-    /// `a` happens before `b`.
-    Before,
-    /// If `a` happens before `b`, one of the paths runs between them.
-    Through(Vec<Path>),
-    /// Every first event happens before some second event in scope: an existence obligation,
-    /// checked on a completed trace only.
-    FollowedBy,
-}
-
-/// An ordering obligation a producer declares over the events its properties select.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rule {
-    pub name: String,
-    pub first: Pattern,
-    pub second: Pattern,
-    pub scope: Scope,
-    pub requirement: Requirement,
-}
-
 /// A `first` event and a later `second` event in `scope` that the hardware performs in trace
 /// order, with no synchronization the graph records; with `through`, only where that path runs
 /// from the first event's issue (the event itself on a thread) to the second.
@@ -207,51 +175,31 @@ pub struct InOrder {
     pub name: String,
     pub first: Pattern,
     pub second: Pattern,
-    pub scope: Scope,
+    pub scope: Pairing,
     pub through: Option<Path>,
-}
-
-/// One fact a producer declares about its ISA.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Declaration {
-    Rule(Rule),
-    InOrder(InOrder),
-}
-
-impl From<Rule> for Declaration {
-    fn from(rule: Rule) -> Declaration {
-        Declaration::Rule(rule)
-    }
-}
-
-impl From<InOrder> for Declaration {
-    fn from(in_order: InOrder) -> Declaration {
-        Declaration::InOrder(in_order)
-    }
 }
 
 /// Lanes of Tensor Memory: an allocation's columns span all of them.
 pub const TMEM_LANES: u8 = 128;
 
+/// Bytes of a tensor map, which a tensor-map acquire names from its first.
+pub const TENSOR_MAP_BYTES: u32 = 128;
+
 impl EventGraph {
-    /// The declarations of the producer, in declaration order.
-    pub fn declarations(&self) -> &[Declaration] {
-        &self.declarations
+    /// The pairs the producer declared in order, in declaration order.
+    pub fn in_order(&self) -> &[InOrder] {
+        &self.in_order
     }
 
-    /// The declared rules, in declaration order.
-    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
-        self.declarations.iter().filter_map(|d| match d {
-            Declaration::Rule(r) => Some(r),
+    /// The bytes a fence names (a tensor-map acquire's map), in whichever byte space holds them.
+    pub fn fenced_bytes(&self, event: EventId) -> Option<Footprint> {
+        match self.events[event].kind {
+            EventKind::Fence(FenceKind::TensormapAcquire { addr }) => Some(Footprint::Bytes {
+                addr,
+                width: TENSOR_MAP_BYTES,
+            }),
             _ => None,
-        })
-    }
-
-    pub fn in_order(&self) -> impl Iterator<Item = &InOrder> {
-        self.declarations.iter().filter_map(|d| match d {
-            Declaration::InOrder(o) => Some(o),
-            _ => None,
-        })
+        }
     }
 
     /// The memory an event covers: an access's footprint, or every lane of the columns a

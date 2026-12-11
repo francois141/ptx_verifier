@@ -1,5 +1,5 @@
-//! The four stages over one graph, in [`Property::ALL`]'s order: separation and prefix
-//! completion over the execution order, then data races and the declared rules over the memory
+//! The four stages over one graph, in [`Property::ALL`]'s order: separation and the `PREFIX`
+//! checks over the execution order, then data races and the other custom checks over the memory
 //! order of the separated objects. A refused object contributes no edge to either order, so
 //! every stage runs whatever an earlier one found.
 //!
@@ -12,11 +12,11 @@ use std::time::Instant;
 use crate::{BlockedThread, EventGraph, EventId, Terminal};
 use revolta_common::logging::info;
 
+use crate::check::custom::prefix::{PrefixResult, PrefixViolation, check_prefixes};
+use crate::check::custom::{RuleResult, RuleViolation, check_custom};
 use crate::check::races::conflict::{Race, RaceResult, check_conflicts};
-use crate::check::races::rules::{RuleResult, RuleViolation, check_rules};
 use crate::check::result::{Property, PropertyResult, Unresolved, Verdict};
 use crate::check::synchronization::order::{HappensBefore, Refused, Relation};
-use crate::check::synchronization::prefix::{PrefixResult, PrefixViolation, check_prefixes};
 use crate::check::synchronization::separation::{SeparationResult, Unseparated, separate};
 
 /// Every stage's result for one graph, and how the trace ended.
@@ -302,7 +302,7 @@ pub fn check_graph(graph: &EventGraph) -> GraphReport {
     let conflicts = check_conflicts(&memory);
     log.finish(&conflicts);
     let log = StageLog::start(Property::Rules);
-    let rules = check_rules(&memory);
+    let rules = check_custom(&memory);
     log.finish(&rules);
     GraphReport {
         terminal: graph.terminal().clone(),

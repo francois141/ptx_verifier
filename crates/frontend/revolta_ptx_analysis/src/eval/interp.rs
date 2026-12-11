@@ -22,6 +22,7 @@ use crate::eval::mbarrier::MbarrierTable;
 use crate::eval::memory::{GranuleKind, MemAccessError, Memory};
 use crate::eval::param_space::{ParamBinding, param_tensor_maps, struct_bytes};
 use crate::eval::record::{AccessOrigin, Recording, point, tix};
+use crate::eval::rules::Rules;
 use crate::eval::tensor_map_table::TensorMapTable;
 use crate::eval::tensor_memory::TensorMemory;
 use crate::eval::value::{MbarrierId, RegFile, Value};
@@ -264,6 +265,8 @@ pub struct Interpreter<'p> {
     pub(in crate::eval) tensor_maps: TensorMapTable,
     /// The candidate execution's event graph under construction.
     pub(in crate::eval) graph: GraphBuilder,
+    /// The PTX rules the graph checks enforce, and the keys the recorder labels events with.
+    pub(in crate::eval) rules: Rules,
     pub(in crate::eval) rec: Recording,
     pub(in crate::eval) stats: Stats,
     /// Per-kind instruction counts, indexed by `LoweredInstr::kind_index`. A
@@ -463,6 +466,8 @@ impl<'p> Interpreter<'p> {
         );
         let locals = IdVec::from_vec((0..n_threads).map(|_| Memory::new()).collect());
         let tensor_maps = param_tensor_maps(&config, &program.symbols)?;
+        let mut graph = graph_builder(provenance);
+        let rules = Rules::declare(&mut graph);
 
         Ok(Self {
             program,
@@ -485,7 +490,8 @@ impl<'p> Interpreter<'p> {
             barrier_counts: [None; NUM_BARRIERS],
             one_shot_waits: std::collections::HashMap::new(),
             tensor_maps,
-            graph: graph_builder(provenance),
+            graph,
+            rules,
             rec: Recording::default(),
             stats: Stats::default(),
             op_counts: [0; crate::ir::KIND_COUNT],
@@ -1733,8 +1739,7 @@ impl<'p> Interpreter<'p> {
                     MemSpace::Global => Space::Global,
                     _ => Space::Shared,
                 });
-                self.graph
-                    .fence(tix(t), point(pc), FenceKind::ProxyAsync { space });
+                self.record_fence(t, pc, FenceKind::ProxyAsync { space });
             }
 
             LoweredInstr::CpAsyncCommitGroup => {
@@ -1851,7 +1856,7 @@ impl<'p> Interpreter<'p> {
                     Tcgen05FenceDirection::BeforeThreadSync => FenceKind::Tcgen05BeforeThreadSync,
                     Tcgen05FenceDirection::AfterThreadSync => FenceKind::Tcgen05AfterThreadSync,
                 };
-                self.graph.fence(tix(t), point(pc), kind);
+                self.record_fence(t, pc, kind);
             }
 
             // tcgen05.commit: once this thread's async `tcgen05` ops complete,
@@ -1942,7 +1947,7 @@ impl<'p> Interpreter<'p> {
                         addr: self.effective_addr(t, pc, addr_base, *addr_offset)?,
                     },
                 };
-                self.graph.fence(tix(t), point(pc), kind);
+                self.record_fence(t, pc, kind);
             }
 
             LoweredInstr::CpAsyncBulkTensorLoad {
@@ -2066,11 +2071,13 @@ impl<'p> Interpreter<'p> {
                 let addr = self.effective_addr(t, pc, addr_base, *addr_offset)?;
                 self.check_bounds(t, pc, MemSpace::Shared, addr, 8)?;
                 self.check_alignment(t, pc, MemSpace::Shared, addr, 8)?;
-                self.shared
+                let id = self
+                    .shared
                     .invalidate_mbarrier(addr)
                     .map_err(|e| EvalError::from_mem_access(t, pc, MemSpace::Shared, e))?;
                 let invalid = Value::Scalar(self.arena.undefined());
                 self.mem_write(t, pc, MemSpace::Shared, addr, 8, invalid)?;
+                self.record_mbarrier_inval(t, pc, id);
             }
 
             LoweredInstr::MbarrierArrive {
@@ -2247,7 +2254,7 @@ impl<'p> Interpreter<'p> {
             .shared
             .read_mbarrier(addr)
             .map_err(|e| EvalError::from_mem_access(t, pc, MemSpace::Shared, e))?;
-        self.record_mbarrier_access(t, pc, addr);
+        self.record_mbarrier_access(t, pc, id, addr);
         Ok(id)
     }
 

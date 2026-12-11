@@ -30,9 +30,13 @@
 //! * **Terminal state** ([`Terminal`]) says whether the candidate execution completed, got
 //!   stuck (with each blocked thread's wait condition) or was aborted by the analysis; a partial
 //!   graph still validates.
-//! * **Properties and declarations** ([`Key`], [`Declaration`]): every event has intrinsic
-//!   key/value properties, and the producer may annotate more; over them it declares its ISA's
-//!   ordering rules and the pairs its hardware performs in order. The checks have no per-ISA knowledge beyond these declarations.
+//! * **Custom checks** ([`GraphBuilder::add_check`], [`GraphBuilder::label`]): the producer
+//!   registers its ISA's ordering, visibility and lifetime rules as builtin checks ([`Ordered`],
+//!   [`Before`], [`Between`], [`Through`], [`Prefix`]) and labels its events with the keys it
+//!   gets back. The checks have no per-ISA knowledge beyond these labels.
+//! * **Properties and declared orders** ([`Key`], [`InOrder`]): every event has intrinsic
+//!   key/value properties, and the producer may annotate more; over them it declares the pairs
+//!   its hardware performs in order.
 //! * **Provenance** ([`Provenance`]) records the launch, target and the model assumptions the
 //!   producer executed under.
 
@@ -41,6 +45,7 @@ mod check;
 mod dump;
 mod graph;
 mod ids;
+mod labels;
 mod model;
 mod properties;
 mod validate;
@@ -53,11 +58,17 @@ pub use check::{
 };
 pub use graph::EventGraph;
 pub use ids::{
-    AccessId, AsyncOpId, EventId, GenerationId, ProgramPoint, SyncObjectId, ThreadIx, ValueId,
+    AccessId, AsyncOpId, CheckId, EventId, GenerationId, ProgramPoint, SyncObjectId, ThreadIx,
+    ValueId,
+};
+pub use labels::{
+    Before, BeforeKeys, Between, BetweenKeys, Builtin, Check, CustomCheck, Delta, End, Label,
+    Ordered, OrderedKeys, Placement, Prefix, PrefixKeys, Scope, Through, ThroughKeys, Update,
+    UpdateLabel,
 };
 pub use model::*;
 pub use properties::{
-    Agreement, Condition, Declaration, InOrder, Key, Path, Pattern, Placement, Requirement, Rule,
-    Scope, Step, TMEM_LANES, Value,
+    Agreement, Condition, InOrder, Key, Pairing, Path, Pattern, Step, TENSOR_MAP_BYTES, TMEM_LANES,
+    Value,
 };
 pub use validate::GraphDefect;

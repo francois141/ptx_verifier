@@ -2,12 +2,15 @@ use std::collections::BTreeMap;
 
 use id_collections::IdVec;
 
-use crate::ids::{AccessId, AsyncOpId, EventId, GenerationId, SyncObjectId, ThreadIx, ValueId};
+use crate::ids::{
+    AccessId, AsyncOpId, CheckId, EventId, GenerationId, SyncObjectId, ThreadIx, ValueId,
+};
+use crate::labels::CustomCheck;
 use crate::model::{
     AsyncOp, Event, ExecContext, Generation, MemAccess, Provenance, StoredValue, SyncObject,
     Terminal,
 };
-use crate::properties::{Declaration, Key, Value};
+use crate::properties::{InOrder, Key, Value};
 
 /// A finished candidate-execution graph. Immutable: built only by [`crate::GraphBuilder`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +26,8 @@ pub struct EventGraph {
     pub(crate) program_order: IdVec<ThreadIx, Vec<EventId>>,
     pub(crate) terminal: Terminal,
     pub(crate) annotations: BTreeMap<EventId, Vec<(Key, Value)>>,
-    pub(crate) declarations: Vec<Declaration>,
+    pub(crate) in_order: Vec<InOrder>,
+    pub(crate) checks: IdVec<CheckId, CustomCheck>,
 }
 
 impl EventGraph {
@@ -81,6 +85,15 @@ impl EventGraph {
 
     pub fn async_op(&self, id: AsyncOpId) -> &AsyncOp {
         &self.async_ops[id]
+    }
+
+    /// The custom checks the producer registered, with the events it labeled.
+    pub fn checks(&self) -> &IdVec<CheckId, CustomCheck> {
+        &self.checks
+    }
+
+    pub fn check(&self, id: CheckId) -> &CustomCheck {
+        &self.checks[id]
     }
 
     /// `thread`'s events in program order.

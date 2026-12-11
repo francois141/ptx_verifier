@@ -4,8 +4,10 @@ use id_collections::IdVec;
 
 use crate::graph::EventGraph;
 use crate::ids::{
-    AccessId, AsyncOpId, EventId, GenerationId, ProgramPoint, SyncObjectId, ThreadIx, ValueId,
+    AccessId, AsyncOpId, CheckId, EventId, GenerationId, ProgramPoint, SyncObjectId, ThreadIx,
+    ValueId,
 };
+use crate::labels::{Check, CustomCheck, Delta, Label, Scope, Update, UpdateLabel};
 use crate::model::{
     AbortCause, AccessMode, ArrivalOrdering, Assumption, AsyncOp, AsyncOpKind, BarrierArrivals,
     BulkWaitScope, Contribution, ContributionKind, Event, EventKind, ExecContext, FenceKind,
@@ -13,7 +15,7 @@ use crate::model::{
     OrderingKind, Parity, Provenance, Proxy, ReductionOp, Space, StoredValue, SyncObject,
     SyncObjectKind, Terminal,
 };
-use crate::properties::{Declaration, Key, Value};
+use crate::properties::{InOrder, Key, Value};
 
 /// Append-only construction of an [`EventGraph`] in trace order. It records what the producer
 /// reports and keeps the graph's indexes consistent, including the generations of named
@@ -98,7 +100,8 @@ impl GraphBuilder {
                     reason: "graph under construction".to_string(),
                 },
                 annotations: Default::default(),
-                declarations: Vec::new(),
+                in_order: Vec::new(),
+                checks: IdVec::new(),
             },
             numbered: HashMap::new(),
             forming_barriers: HashMap::new(),
@@ -120,9 +123,45 @@ impl GraphBuilder {
             .push((key, value));
     }
 
-    /// Declare a fact of the producer's ISA the graph checks enforce or rely on.
-    pub fn declare(&mut self, declaration: impl Into<Declaration>) {
-        self.graph.declarations.push(declaration.into());
+    /// Declare pairs the producer's hardware performs in order.
+    pub fn declare(&mut self, in_order: InOrder) {
+        self.graph.in_order.push(in_order);
+    }
+
+    /// Register the builtin `check` over `scope`; returns the keys bound to its roles. The
+    /// graph checks enforce it on the events later labeled with them.
+    pub fn add_check<C: Check>(
+        &mut self,
+        name: impl Into<String>,
+        check: C,
+        scope: Scope,
+    ) -> C::Keys {
+        let id = CheckId(self.graph.checks.len() as u32);
+        let (builtin, keys) = check.register(id);
+        let registered = CustomCheck::new(name.into(), builtin, scope);
+        assert_eq!(self.graph.checks.push(registered), id);
+        keys
+    }
+
+    /// Bind `event` to `label`, a key of a registered check.
+    pub fn label(&mut self, event: EventId, label: Label) {
+        self.graph.checks[label.check()].label(event, label);
+    }
+
+    /// Bind `event` to a `PREFIX` check's key: it moves `generation`'s counter by `delta`.
+    pub fn label_update(
+        &mut self,
+        event: EventId,
+        label: UpdateLabel,
+        generation: GenerationId,
+        delta: Delta,
+    ) {
+        let update = Update {
+            event,
+            generation,
+            delta,
+        };
+        self.graph.checks[label.check()].update(update);
     }
 
     /// Events recorded so far: the position the next event will take.

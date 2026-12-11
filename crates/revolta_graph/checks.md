@@ -1,28 +1,33 @@
 # The graph checks: algorithms and implementation
 
 `revolta_graph::check_graph(&EventGraph) -> GraphReport` runs four stages (`Property`),
-in two folders. No other check exists, and no stage holds ISA knowledge: what an ISA adds is
-declared by its frontend ([framework.md](framework.md)).
+in three folders. No other check exists, and no stage holds ISA knowledge: what an ISA adds is
+the custom checks its frontend registers and labels ([framework.md](framework.md)).
 
 ```
-src/synchronization/            which generation each operation belongs to
-    counter.rs                  the counted objects, Φ0 and the update weights
+src/check/synchronization/      which generation each operation belongs to
+    counter.rs                  the counted objects and the contributions that move a counter
     order.rs                    extraction: execution and memory orders, vector-clock closure
     separation.rs               stage 1 (Separation): Weft's generation separation
-    prefix.rs                   stage 2 (Prefixes): no proper prefix completes a generation
-    flow.rs                     Dinic max-flow, minimum-weight ideal as one min cut
-src/races/                      questions of the extracted memory order's closure
+src/check/races/                a question of the extracted memory order's closure
     conflict.rs                 stage 3 (Conflicts): data races over overlapping effects
-    rules.rs                    stage 4 (Rules): the frontend's declared rules
-    declared.rs                 the frontend's Unchecked and InOrder declarations
-src/suite.rs                    check_graph(), GraphReport, GraphConclusion
+    declared.rs                 the frontend's InOrder declarations
+src/check/custom/               the frontend's custom checks, one algorithm per builtin
+    ordered.rs                  ORDERED(k)                    \
+    before.rs                   BEFORE(k1, k2)                 | stage 4 (Rules),
+    between.rs                  BETWEEN(k_start, k_eff, k_end) | over the memory order
+    through.rs                  THROUGH(k1, k_via, k2)        /
+    prefix.rs                   PREFIX(Δr, Δt): stage 2 (Prefixes), over the execution order
+    flow.rs                     Dinic max-flow, minimum-weight ideal as one min cut
+    scope.rs                    which labeled events a scope relates; actors
+src/check/suite.rs              check_graph(), GraphReport, GraphConclusion
 ```
 
 ```
    HappensBefore::extract(∅, Execution) ──► Separation: separate() ──► refused objects
                        │
    extract(refused, Execution) ──► Prefixes: check_prefixes()
-   extract(refused, Memory)    ──► Conflicts: check_conflicts(), Rules: check_rules()
+   extract(refused, Memory)    ──► Conflicts: check_conflicts(), Rules: check_custom()
 ```
 
 A refused object adds no edge to either order, so every stage runs whatever an earlier one
@@ -133,8 +138,8 @@ for all waits w of k, if UPDATES(k + 1) ≠ ∅:
 * **`ENTRIES(k)`**: `k`'s contributions. A pre-init phase's single entry is its `init`, so
   every operation of phase 0 must follow the init.
 
-**Why it suffices.** Phase 3 shows that a generation completes only once *all* its updates
-are applied.
+**Why it suffices.** The `PREFIX` checks show that a generation completes only once *all* its
+updates are applied.
 
 * `STARTSEARLY` makes `k`'s completion precede `v`. A release of `k` follows `k`'s
   completion. Alternatively, all of `k`'s updates precede `v`, and then `k` completed before
@@ -151,21 +156,25 @@ orders. The stage still runs, with fewer edges and therefore more races.
 
 ---
 
-## Phase 3: prefix completion by minimum cut (`prefix.rs`, `flow.rs`, `counter.rs`)
+## `PREFIX`: prefix completion by minimum cut (`custom/prefix.rs`, `custom/flow.rs`)
 
 ### The counter
 
-A counted generation holds a potential `Φ = λ·r + t`:
+A frontend registers one `Prefix { arrivals: n }` check per barrier whose counter rises and
+falls (`Scope::Generation(object)`), and labels each update with its delta `(Δr, Δt)` and the
+generation it counts in. The checker derives the rest. A generation holds a potential
+`Φ = λ·r + t`:
 
 * `r` is the number of arrivals still pending, and `t` the number of transaction bytes still
   pending.
-* `Φ` starts at `Φ0 = λ·n`, where `n` is the expected arrival count.
-* Each update adds its weight `λ·Δr + Δt`, as in the table of [framework.md](framework.md).
-* `λ = 1 + max(Σ announced bytes, Σ completed bytes)` over the generation, so `|t| < λ`.
+* `Φ` starts at `Φ0 = λ·n`.
+* Each update adds its weight `λ·Δr + Δt`.
+* `λ = 1 + max(Σ positive Δt, Σ |negative Δt|)` over the generation, so `|t| < λ`.
 
 Therefore `Φ = 0` exactly when `r = 0` and `t = 0`, which is completion. `Φ ≤ 0` exactly
-when `r < 0`, an over-arrival, or `r = 0 ∧ t ≤ 0`. `counter()` keeps only updates of nonzero
-weight; a zero-weight update cannot move `Φ`.
+when `r < 0`, an over-arrival, or `r = 0 ∧ t ≤ 0`. Only updates of nonzero weight are kept; a
+generation with none is not checked (an mbarrier's pre-init phase has none). A barrier that
+only counts down needs no `PREFIX`: an incomplete set of its arrivals stays positive.
 
 ### The obligation
 
@@ -174,7 +183,7 @@ at any moment. They form an **ideal** (a downward-closed set) of `(U_k, <_H)`. P
 every other generation's updates out of `U_k`. Hence:
 
 ```
-for all counted generations k with counter (Φ0, U):
+for all PREFIX checks, generations k of their barrier with counter (Φ0, U):
     k completed in the trace and Φ0 + w(U) ≠ 0  → UNBALANCED(k)
     k completed: for each maximal update m of U:
         I ← the minimum-weight ideal of (U, <_H) that excludes m
@@ -211,8 +220,7 @@ source side. The checker recomputes `w(I)` from the members rather than trusting
 ### Keeping it cheap
 
 * **Bound first.** For a candidate `m`, `Φ0 + Σ_{u≠m} min(w(u), 0)` bounds every ideal
-  without `m` from below. If the bound is positive, no cut is needed. This settles every
-  barrier (`Φ0 = n`, `n` updates of `−1`, so the bound is `1`) and the usual
+  without `m` from below. If the bound is positive, no cut is needed. This settles the usual
   `arrive.expect_tx` + TMA phase without a flow.
 * **Maximality only for hard candidates.** Maximal updates are only computed among the
   candidates whose bound fails.
@@ -230,7 +238,7 @@ the counter to `potential ≤ 0`.
 Every two overlapping accesses, at least one a write, must be ordered by the memory order,
 unless they commute. A location is a byte of global or shared memory, or one Tensor Memory
 cell (lane, column). Only `Access` events are effects here; everything else an ISA requires
-of other events is a declared rule.
+of other events is a custom check.
 
 **Detection** is one pass in trace order, with a **frontier** per location:
 
@@ -268,47 +276,49 @@ unordered conflicting pair there, by location then later effect, each pair once,
   scope). The hardware performs them in trace order: AMD's DS instructions of one wave, a PTX
   warp's pipelined `tcgen05.ld`/`st`.
 * Two unordered atomics are `Unknown`: their order is outside the contract.
-* An access matching an `Unchecked` declaration is skipped, and the stage is `Unknown`, once
-  per declaration: "`<name>` is outside the checked fragment" (PTX's `tcgen05.mma`/`cp`).
 
-Precomputation (`declared.rs`): each event's first matching `Unchecked` declaration, and per
-`InOrder` declaration its matching events with their scope value, so a pair query is two map
-lookups.
+Precomputation (`declared.rs`): per `InOrder` declaration, its matching events with their
+scope value, so a pair query is two map lookups.
 
-## Declared rules (`races/rules.rs`)
+## Custom checks (`custom/`)
 
-A rule relates a first event `a` (matching `first`) and a second event `b` (matching
-`second`) in scope, **`a` earlier than `b` in the trace**. Unchecked events match nothing.
-The `first` events (for `FollowedBy`, the `second` ones) are indexed by scope:
+`check_custom` runs every registered check but `PREFIX` over the memory order `<_H`, each on
+the events labeled with its keys. Three facts keep them linear in the labeled events:
 
-* `Overlap`: by `EventGraph::footprint` (an access's footprint, or every lane of the columns a
-  Tensor Memory allocation or deallocation covers), per 64-byte granule (or 64-column Tensor
-  Memory granule) and space, then filtered by exact `Footprint::overlaps`.
-* `SameValue(key)`: by value.
+* **Edges run forward in the trace**, so only the earlier event of a pair can precede the
+  other.
+* **One event per actor.** An *actor* is a thread, or one async op. A thread's events are
+  totally ordered by program order; an async op's effects share their predecessors (its
+  issue's) and their successors (its completion's observers). To show an actor's events all
+  precede `b`, its latest suffices; to show they all follow `s`, its earliest.
+* **Scopes** (`scope.rs`). `Scope::Address` indexes one key's events per 64-byte granule (or
+  64-column Tensor Memory granule) and space, then filters by exact `Footprint::overlaps`. Any
+  other scope is one resource: every labeled event relates to every other.
 
-For each `second` event `b`, the related earlier `first` events are grouped by **actor**: a
-thread, or one async op.
+**`ORDERED(k)`** (`ordered.rs`). For each member `b`, each actor's latest member in scope
+earlier than `b` must precede `b`.
 
-* **`Before`.** Only the actor's latest event `a` is checked. A thread's events are totally
-  ordered by program order, so if the latest precedes `b`, all do. An async op's effects
-  share their successors, so one stands for all.
-* **`Through(paths)`.** It takes the actor's latest `a` with `a <_H b`. That `a` covers the
-  actor's earlier ordered events, because they precede it. The exception is a step that
-  must agree with the first event's value: then every ordered `a` is checked.
+**`BEFORE(k1, k2)`** (`before.rs`). For each `second` event `b`, each actor's latest `first`
+event in scope must precede `b`. A `first` later than `b` in the trace is the violation.
 
-A path is searched greedily. Its frontier starts as `{a}`. For each step, on each allowed
-thread, it takes the **earliest** matching event `e` with some frontier event `x <_H e`.
-"`x <_H e`" is upward closed along a thread's program order and "`e <_H b`" is downward
-closed, so the earliest candidate is the best one. The path exists if some final frontier
-event precedes `b`. Step candidates are thread events, pre-collected per thread in program
-order.
+**`BETWEEN(k_start, k_eff, k_end)`** (`between.rs`). A second `start` or `end` is a
+violation (a double allocation or free). With `s` the start and `d` the end: `s` precedes
+each actor's earliest effect; each actor's latest effect precedes `d`; `s` precedes `d`. An
+effect of a lifetime with no start is a violation, and so is a missing end under
+`End::Required`, on a completed trace only (on a prefix it may lie past the end).
 
-* **`FollowedBy`** is an existence obligation, checked only on a completed trace (on a prefix,
-  the missing event may lie past its end): every `first` event `a` needs a later `second`
-  event `b` in scope with `a <_H b`.
+**`THROUGH(k1, k_via, k2)`** (`through.rs`). For each `second` event `b` and each actor, take
+the actor's latest `first` event `a` in scope with `a <_H b`; it covers the actor's earlier
+ordered events, because a path from it is a path from them. An unordered pair is the race
+stage's. The path is searched greedily: the frontier starts as `{a}`; for each via key, on
+each thread its `Placement` allows, take the **earliest** event labeled with it, in scope
+with `b`, that some frontier event precedes. "Follows the frontier" is upward closed along a
+thread's program order and "precedes `b`" is downward closed, so the earliest candidate is
+the best one. The path exists if some final frontier event precedes `b`.
 
-A failure is `RuleViolation { rule, name, first, second }`, `second` being `None` for an
-unmet `FollowedBy`.
+A failure is `RuleViolation { check, name, first, second }`: the two events the builtin
+requires ordered (or connected), `second` being `None` when the event `first` needs is
+missing.
 
 ---
 
@@ -324,11 +334,11 @@ The four stages replace the ten checks of the Revolta v2 design. On every kernel
   `Rejected`. The prefix check exhibits the early completion: the other thread's arrival
   alone brings `Φ` to 0 while a copy is in flight.
 
-What the ten checks did with dedicated code is now a PTX declaration: the tensor-map and
-proxy-fence rules, the Tensor Memory lifetime (use between allocation and deallocation,
-deallocation before reallocation, every allocation freed), the total order of allocations,
-the permit, the `tcgen05.ld`/`st` pipeline, and AMD's in-order DS.
+What the ten checks did with dedicated code is now a custom check the PTX frontend registers
+(`eval/rules.rs`): the tensor-map and proxy fences, the Tensor Memory lifetime (use between
+allocation and deallocation, deallocation before reallocation, every allocation freed), the
+total order of allocations, the permit, the mbarrier lifetime and the mbarrier prefix. The
+`tcgen05.ld`/`st` pipeline and AMD's in-order DS are `InOrder` declarations.
 
 The PTX suites follow the stages: `separation_tests.rs`, `prefix_tests.rs`,
-`memory_conflict_tests.rs` (Conflicts), `rule_tests.rs` (one test per declared PTX rule
-family), and `unchecked_tests.rs`.
+`memory_conflict_tests.rs` (Conflicts) and `rule_tests.rs` (one test per PTX rule family).

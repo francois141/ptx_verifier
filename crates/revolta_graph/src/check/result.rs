@@ -103,11 +103,13 @@ impl<E, V> PropertyResult<E, V> {
 pub enum Property {
     /// Weft's separation of each counted object's consecutive generations.
     Separation,
-    /// No proper prefix of a generation's updates completes it.
+    /// The producer's `PREFIX` checks: no incomplete prefix of a generation's updates
+    /// completes it.
     Prefixes,
     /// Every two overlapping effects of which one writes are ordered, unless they commute.
     Conflicts,
-    /// The ordering rules the producer declared over its events' properties.
+    /// The producer's `ORDERED`, `BEFORE`, `BETWEEN` and `THROUGH` checks over the events it
+    /// labeled.
     Rules,
 }
 
@@ -122,9 +124,9 @@ impl Property {
     pub fn name(self) -> &'static str {
         match self {
             Property::Separation => "generation separation",
-            Property::Prefixes => "prefix completion",
+            Property::Prefixes => "barrier prefixes",
             Property::Conflicts => "data races",
-            Property::Rules => "declared rules",
+            Property::Rules => "custom checks",
         }
     }
 

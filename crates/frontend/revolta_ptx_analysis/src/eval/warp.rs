@@ -14,7 +14,7 @@ use crate::eval::fragments::{
     FragmentElement, m16n8k4_tf32, m16n8k8_tf32, m16n8k16_f16, m16n8k32_byte, m16n16k16_f16,
 };
 use crate::eval::interp::Interpreter;
-use crate::eval::record::{AccessOrigin, Tcgen05Wait, point, tix};
+use crate::eval::record::{AccessOrigin, Tcgen05Wait};
 use crate::eval::tensor_map_table::TENSOR_MAP_BYTES;
 use crate::eval::value::Value;
 use crate::eval::{ThreadId, WARP_SIZE};
@@ -1359,8 +1359,7 @@ impl Interpreter<'_> {
             AccessOrigin::Thread,
         );
         self.record_opaque_write(leader, pc, MemSpace::Global, dst, TENSOR_MAP_BYTES);
-        self.graph
-            .fence(tix(leader), point(pc), FenceKind::TensormapRelease);
+        self.record_fence(leader, pc, FenceKind::TensormapRelease);
         Ok(())
     }
 
@@ -1378,8 +1377,7 @@ impl Interpreter<'_> {
         self.tensor
             .dealloc(taddr, num_cols)
             .map_err(|e| EvalError::from_tensor_mem(members[0], pc, e))?;
-        self.graph
-            .tmem_dealloc(tix(members[0]), point(pc), taddr as u16, num_cols as u16);
+        self.record_tmem_dealloc(members[0], pc, taddr as u16, num_cols as u16);
         Ok(())
     }
 
