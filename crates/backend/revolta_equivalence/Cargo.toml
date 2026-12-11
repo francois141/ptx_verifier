@@ -1,0 +1,22 @@
+[package]
+name = "revolta_equivalence"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+logging = ["revolta_common/logging"]  # Full logging when enabled
+
+[dependencies]
+revolta_common.workspace = true
+revolta_expr.workspace = true
+
+bincode.workspace = true
+id_collections.workspace = true
+libm.workspace = true
+rug.workspace = true
+serde.workspace = true
+stacker.workspace = true
+
+[dev-dependencies]
+revolta_spec.workspace = true

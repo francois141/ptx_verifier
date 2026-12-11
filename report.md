@@ -4,17 +4,17 @@ Date: 2026-12-04. Branch `master`, on top of `6294f2f6`.
 
 ## The ask
 
-`arithmetic.txt` catalogued every integer-on-float trick Volta reads (sign masks, bf16 shifts,
+`arithmetic.txt` catalogued every integer-on-float trick Revolta reads (sign masks, bf16 shifts,
 exponent-field arithmetic, guarded exponentials, clamp selects) and found the code scattered:
-some tricks in `volta_expr`'s lowering, some in its post-lowering rewrites, and a good part in
+some tricks in `revolta_expr`'s lowering, some in its post-lowering rewrites, and a good part in
 the frontends, where the same mathematical fact was implemented once for AMD and once for PTX
-(or only for one of them). The request: one folder, `crates/volta_expr/src/arithmetic/`, holding
+(or only for one of them). The request: one folder, `crates/revolta_expr/src/arithmetic/`, holding
 all of these tricks, shared across the ISAs.
 
 ## What exists now
 
 ```
-crates/volta_expr/src/arithmetic/
+crates/revolta_expr/src/arithmetic/
 ├── mod.rs                 the model (reals, bit patterns, exact floats) and the three stages
 ├── reading/               stage 1: during execution, over the full arena, called by frontends
 │   ├── mod.rs             is_float_value, same_value and the shared helpers
@@ -50,9 +50,9 @@ and `LowerError`. It calls `arithmetic::lowering::lower_operation` for every ope
 ## What moved, from where
 
 The first sweep took the catalogue's entries. A second sweep of what was left in the PTX
-`eval/arithm.rs`, with its twins in the AMD evaluator and in `volta_common`, moved five more
+`eval/arithm.rs`, with its twins in the AMD evaluator and in `revolta_common`, moved five more
 families: the float encodings themselves (three copies of the decoders, one of them duplicated
-byte for byte between PTX and `volta_common`), the comparisons of a float's bits, the `lop3` /
+byte for byte between PTX and `revolta_common`), the comparisons of a float's bits, the `lop3` /
 `v_bitop3` truth tables, the `.relu`/`.sat` clamp forms, and float-to-integer conversion. The
 rows below the first group are that second sweep.
 
@@ -74,10 +74,10 @@ rows below the first group are that second sweep.
 | Sign transfer `(x & sign) \| y` (D32)                     | PTX `eval/arithm.rs` `sign_transfer`              | `reading/sign.rs` `sign_transfer`       | PTX `or`            |
 | Magnitude mask on a float op (D29)                        | PTX `eval/arithm.rs` `float_abs_mask`             | `reading/sign.rs` `abs_mask`            | PTX `and`           |
 | `is_float_value`                                          | PTX `Interpreter::is_float_value`                 | `reading/mod.rs`                        | the readings        |
-| Sign masks, base-2 folds, fma/rcp/tanh/sigmoid/median3/copysign, prmt (A1-A11) | `volta_expr/src/lower.rs` | `lowering/{sign_mask,base2,functions,prmt}.rs` | `lower.rs` |
-| BitDelta bit pattern (A12)                                | `volta_expr/src/lower/*.rs`                       | `lowering/{bitfield_pattern,bit_delta_pattern,word_bits}.rs` | `lower.rs` |
-| Activation and approximation rewrites (C1-C7 and the libdevice ones) | `symbolic_simplified/rewrite/`         | `rewrite/`                              | `volta_pipeline`    |
-| Concrete bits read at a float type (f16, bf16, f32, f64, e4m3, e5m2, packed pairs) | PTX `eval/float_bits.rs` (four decoders), `volta_common::float_bits` (fp8), AMD `f32_from_bits`, `bf16_from_bits` | `reading/encoding.rs` `FloatFormat::decode`, `read`, `constant`, `decode_pair` | PTX `decode_float_bits` (now a type map), AMD `as_f32`, `Word::bf16_halves` |
+| Sign masks, base-2 folds, fma/rcp/tanh/sigmoid/median3/copysign, prmt (A1-A11) | `revolta_expr/src/lower.rs` | `lowering/{sign_mask,base2,functions,prmt}.rs` | `lower.rs` |
+| BitDelta bit pattern (A12)                                | `revolta_expr/src/lower/*.rs`                       | `lowering/{bitfield_pattern,bit_delta_pattern,word_bits}.rs` | `lower.rs` |
+| Activation and approximation rewrites (C1-C7 and the libdevice ones) | `symbolic_simplified/rewrite/`         | `rewrite/`                              | `revolta_pipeline`    |
+| Concrete bits read at a float type (f16, bf16, f32, f64, e4m3, e5m2, packed pairs) | PTX `eval/float_bits.rs` (four decoders), `revolta_common::float_bits` (fp8), AMD `f32_from_bits`, `bf16_from_bits` | `reading/encoding.rs` `FloatFormat::decode`, `read`, `constant`, `decode_pair` | PTX `decode_float_bits` (now a type map), AMD `as_f32`, `Word::bf16_halves` |
 | A real's bits at a format (an f32 word, an fp8 code)      | AMD `word_bits`, `f8_code`                        | `reading/encoding.rs` `FloatFormat::encode` | AMD `v_cvt_pk_{fp8,bf8}_f32` |
 | Bit equality of float words                               | PTX `float_bits_equality`, AMD `compare_real_words` | `reading/compare.rs` `bits_equality`  | PTX `setp.{eq,ne}.b*`, AMD `v_cmp_{eq,ne}_u32` |
 | Three-input bit table over words                          | PTX `lop3_truth_table`, AMD `bitop3`              | `reading/lut.rs` `truth_table`          | PTX `lop3`, AMD `v_bitop3` |
@@ -88,9 +88,9 @@ rows below the first group are that second sweep.
 | Ordered select as max/min of any two arms                 | AMD `bf16.rs` `select_half`                       | `reading/select.rs` `ordered_arms`      | AMD bf16 `v_cndmask` |
 | `same_value` (atoms, commutative operations, depth 4)     | AMD `wave.rs`                                     | `reading/mod.rs` `same_value`           | `extremum`, `ordered_arms`, AMD's state comparisons |
 
-Deleted: `crates/frontend/volta_amd_analysis/src/eval/exp2_range.rs`,
-`crates/frontend/volta_ptx_analysis/src/eval/float_fields.rs`, `crates/volta_expr/src/lower/`,
-`crates/volta_common/src/float_bits.rs`. PTX's `eval/float_bits.rs` shrank to the map from
+Deleted: `crates/frontend/revolta_amd_analysis/src/eval/exp2_range.rs`,
+`crates/frontend/revolta_ptx_analysis/src/eval/float_fields.rs`, `crates/revolta_expr/src/lower/`,
+`crates/revolta_common/src/float_bits.rs`. PTX's `eval/float_bits.rs` shrank to the map from
 PTX's scalar types to `FloatFormat` plus the error wrapping (`decode_float_bits`,
 `decode_pair_bits`). Over both sweeps the AMD `eval/arithm.rs` went from 1,581 lines to 1,131
 and the PTX one from 1,420 to 1,214, besides the four deleted files.
@@ -118,7 +118,7 @@ two arms against a constant (`setp.gt.f32 p, x, 0; selp.f32 r, x, 0, p`) now bui
 instead of an opaque `Select`, so a spec's `max` matches it; `x == y ? y : x` folds to `x`; and
 LLVM's `expf` guard and OCML's root rescaling are read on PTX too, should a compiler spell them
 that way. No checked-in PTX fixture hit these shapes, so no `.out` changed; the shared readings
-are covered by the new `crates/volta_expr/tests/reading_tests.rs`.
+are covered by the new `crates/revolta_expr/tests/reading_tests.rs`.
 
 The second sweep changes behavior in four small, deliberate ways:
 
@@ -143,23 +143,23 @@ Tests run:
 
 | Suite                                             | Result            |
 |---------------------------------------------------|-------------------|
-| `cargo test -p volta_expr` (lower, symbolic, text, reading) | 37 passed |
-| `cargo test --release -p volta_pipeline --test amd_tests`   | 101 passed |
-| `cargo test --release -p volta_pipeline --test ptx_tests`   | 389 passed |
-| `cargo test --release -p volta_pipeline --test trainium_tests` | 150 passed, 4 ignored, 4 failed (pre-existing, see below) |
-| `cargo test --release --workspace --exclude volta_pipeline --exclude volta_py` | all passed (volta_ptx_analysis 409, volta_equivalence 48 + 56, volta_spec 27 + 5, volta_common 8, volta_amd_analysis 7) |
+| `cargo test -p revolta_expr` (lower, symbolic, text, reading) | 37 passed |
+| `cargo test --release -p revolta_pipeline --test amd_tests`   | 101 passed |
+| `cargo test --release -p revolta_pipeline --test ptx_tests`   | 389 passed |
+| `cargo test --release -p revolta_pipeline --test trainium_tests` | 150 passed, 4 ignored, 4 failed (pre-existing, see below) |
+| `cargo test --release --workspace --exclude revolta_pipeline --exclude revolta_py` | all passed (revolta_ptx_analysis 409, revolta_equivalence 48 + 56, revolta_spec 27 + 5, revolta_common 8, revolta_amd_analysis 7) |
 
 After the second sweep:
 
 | Suite                                             | Result            |
 |---------------------------------------------------|-------------------|
-| `cargo test -p volta_expr -p volta_common -p volta_ptx_analysis -p volta_amd_analysis` (unit tests, the encoding round-trips among them) | all passed (volta_ptx_analysis 397 + 26, volta_expr 7 + 5 + 7 + 5 + 1) |
-| `cargo test --release -p volta_pipeline --test ptx_tests`   | 389 passed, no `.out` changed |
-| `cargo test --release -p volta_pipeline --test amd_tests`   | 101 passed, no `.out` changed |
+| `cargo test -p revolta_expr -p revolta_common -p revolta_ptx_analysis -p revolta_amd_analysis` (unit tests, the encoding round-trips among them) | all passed (revolta_ptx_analysis 397 + 26, revolta_expr 7 + 5 + 7 + 5 + 1) |
+| `cargo test --release -p revolta_pipeline --test ptx_tests`   | 389 passed, no `.out` changed |
+| `cargo test --release -p revolta_pipeline --test amd_tests`   | 101 passed, no `.out` changed |
 | `cargo check --workspace --tests`, `cargo fmt --check`      | clean |
 | `cargo clippy --workspace --tests`                          | no warning in a touched file; the pre-existing ones remain |
 
-The Trainium suite was not rerun: the second sweep touches no Trainium code, and `volta_common`
+The Trainium suite was not rerun: the second sweep touches no Trainium code, and `revolta_common`
 lost only the fp8 decoders, which the Trainium frontend never used.
 
 The four Trainium failures (`nkilib_conv3d_bwd_dx_*`, `nkilib_conv3d_bwd_gradients_*`,
@@ -168,7 +168,7 @@ The four Trainium failures (`nkilib_conv3d_bwd_dx_*`, `nkilib_conv3d_bwd_gradien
 `nl.NkiTensor | None` parameter annotations (`conv3d_bwd_helpers.py:831`, `fused_adam.py:33`),
 which Python 3.13 evaluates at definition time and the tracer's stand-in `nki` package
 (`tracer/nki/_trace.py`'s `Member`) does not support. This change touches neither the
-Trainium frontend nor the tracer (`git diff --cached --stat -- crates/frontend/volta_trainium_analysis`
+Trainium frontend nor the tracer (`git diff --cached --stat -- crates/frontend/revolta_trainium_analysis`
 is empty), and the nkilib checkout is at the pinned commit, so these fail on `master` too.
 A `Member.__or__` returning a union placeholder would fix them; that is outside this change.
 
@@ -217,20 +217,20 @@ moved verbatim, and in frontend files not touched here); `cargo fmt --check` is 
 
 ## Files
 
-- New: `crates/volta_expr/src/arithmetic/{mod.rs, reading/*, lowering/{mod,sign_mask,base2,functions,prmt}.rs}`,
-  `crates/volta_expr/tests/reading_tests.rs`, this report. Second sweep:
+- New: `crates/revolta_expr/src/arithmetic/{mod.rs, reading/*, lowering/{mod,sign_mask,base2,functions,prmt}.rs}`,
+  `crates/revolta_expr/tests/reading_tests.rs`, this report. Second sweep:
   `reading/{encoding,compare,lut,clamp,convert}.rs`.
 - Moved: `symbolic_simplified/rewrite/**` -> `arithmetic/rewrite/**`; `lower/*.rs` -> `arithmetic/lowering/`.
-- Rewritten: `crates/volta_expr/src/lower.rs` (traversal only), `lib.rs`, `symbolic_simplified/mod.rs`,
+- Rewritten: `crates/revolta_expr/src/lower.rs` (traversal only), `lib.rs`, `symbolic_simplified/mod.rs`,
   `symbolic_full/value.rs` (import), `symbolic_full/node.rs` (`Type::width`).
-- Frontends: `volta_amd_analysis/src/eval/{arithm.rs, mod.rs}` (`exp2_range.rs` deleted),
-  `volta_ptx_analysis/src/eval/{arithm.rs, interp.rs, mod.rs}` (`float_fields.rs` deleted).
-  Second sweep: `volta_ptx_analysis/src/eval/float_bits.rs` (rewritten as the type map),
-  `volta_ptx_analysis/src/ir/types.rs` (`ScalarTypeExt::float_format`),
-  `volta_amd_analysis/src/eval/{arithm,wave,word,bf16}.rs`, `volta_amd_analysis/src/{ir,lower}/mod.rs`
-  (`F8Format` now `volta_expr::arithmetic::reading::encoding::F8Format`, variants `E4m3`/`E5m2`),
-  `volta_common/src/lib.rs` (`float_bits.rs` deleted).
-- Import path `volta_expr::rewrite` -> `volta_expr::arithmetic::rewrite` in `volta_equivalence`,
-  `volta_pipeline`, `volta_cli`, `volta_py`.
-- Docs: `CLAUDE.md` (volta_expr, PTX and AMD sections), `crates/volta_expr/README.md`,
-  `crates/frontend/volta_{ptx,amd}_analysis/README.md`, `external/activation/README.md`.
+- Frontends: `revolta_amd_analysis/src/eval/{arithm.rs, mod.rs}` (`exp2_range.rs` deleted),
+  `revolta_ptx_analysis/src/eval/{arithm.rs, interp.rs, mod.rs}` (`float_fields.rs` deleted).
+  Second sweep: `revolta_ptx_analysis/src/eval/float_bits.rs` (rewritten as the type map),
+  `revolta_ptx_analysis/src/ir/types.rs` (`ScalarTypeExt::float_format`),
+  `revolta_amd_analysis/src/eval/{arithm,wave,word,bf16}.rs`, `revolta_amd_analysis/src/{ir,lower}/mod.rs`
+  (`F8Format` now `revolta_expr::arithmetic::reading::encoding::F8Format`, variants `E4m3`/`E5m2`),
+  `revolta_common/src/lib.rs` (`float_bits.rs` deleted).
+- Import path `revolta_expr::rewrite` -> `revolta_expr::arithmetic::rewrite` in `revolta_equivalence`,
+  `revolta_pipeline`, `revolta_cli`, `revolta_py`.
+- Docs: `CLAUDE.md` (revolta_expr, PTX and AMD sections), `crates/revolta_expr/README.md`,
+  `crates/frontend/revolta_{ptx,amd}_analysis/README.md`, `external/activation/README.md`.

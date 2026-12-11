@@ -1,0 +1,11 @@
+[package]
+name = "revolta_spec"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+revolta_common.workspace = true
+revolta_expr.workspace = true
+
+[dev-dependencies]
+revolta_equivalence.workspace = true

@@ -3,8 +3,8 @@
 /dist
 **/__pycache__/
 
-# Volta output
-/volta-logs
+# Revolta output
+/revolta-logs
 /lean
 /bench-out
 
