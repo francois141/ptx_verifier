@@ -345,7 +345,7 @@ Pass `config` to `solve` or `extract_lean` after the kernel path, as in the quic
 ## Citation · BibTeX
 
 ```bibtex
-@misc{costa2026revoltamultiisaframeworkverifying,
+@misc{revolta,
       title={Revolta: A Multi-ISA Framework for Verifying Machine Learning Kernels}, 
       author={Francois Costa and Mark Chen and Merritt Vassallo and Christos Kozyrakis and Thomas Bourgeat and Alex Aiken and Charly Castes and Azalia Mirhoseini},
       year={2026},
@@ -357,7 +357,7 @@ Pass `config` to `solve` or `extract_lean` after the kernel path, as in the quic
 ```
 
 ```bibtex
-@misc{costa2026aicompilercompilingtriton,
+@misc{aicompiler,
       title={AI as a Compiler: Compiling Triton kernels without the Triton compiler},
       author={François Costa and Charly Castes and Thomas Bourgeat and Azalia Mirhoseini},
       year={2026},
@@ -369,7 +369,7 @@ Pass `config` to `solve` or `extract_lean` after the kernel path, as in the quic
 ```
 
 ```bibtex
-@article{revolta,
+@article{volta,
   author    = {Driscoll, Benjamin and Dubey, Kshitij and Wei, Anjiang and Kayal, Neeraj and Sharma, Rahul and Aiken, Alex},
   title     = {Equivalence Checking of {ML} {GPU} Kernels},
   journal   = {Proc. ACM Program. Lang.},
