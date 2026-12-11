@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use id_collections::id_type;
-use revolta_expr::arithmetic::reading::encoding::{self, FloatFormat};
+use revolta_expr::arithmetic::encoding::{self, FloatFormat};
 use revolta_expr::symbolic_full::{ExprArena, ExprId, ExprNode, Type, Width};
 use revolta_graph::AsyncOpId;
 
@@ -683,7 +683,7 @@ impl<T: Copy> RegValue<T> {
     }
 }
 
-pub(super) use revolta_expr::arithmetic::reading::same_value;
+pub(super) use revolta_expr::arithmetic::same_value;
 
 pub(super) fn same_word(arena: &ExprArena, a: Word, b: Word) -> bool {
     match (a, b) {

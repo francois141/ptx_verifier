@@ -49,12 +49,12 @@ sign-mask tricks for negation and absolute value; floating-point arithmetic and 
 including lane exchanges, remain supported. A select between two different constant words
 under a symbolic condition is rejected, since the words could encode floats or integers.
 Negated select sources use floating-point semantics, so they are not ambiguous.
-A select on real arms goes through `revolta_expr::arithmetic::reading::select` (a clamp as
+A select on real arms goes through `revolta_expr::arithmetic::select` (a clamp as
 `max`/`min`, LLVM's `expf` range guard, OCML's scaled roots) and `v_frexp_*`/`v_ldexp_f32`
-through `reading::exponent`, the readings the PTX frontend shares; so do a word read as an f32 or
-as bf16 halves and the fp8 packing of `v_cvt_pk_{fp8,bf8}_f32` (`reading::encoding`), `v_bitop3`
-(`reading::lut`), `v_cmp_eq_u32` of f32 words (`reading::compare`), `v_cvt_{i,u}32_f32` and the
-f64 conversions (`reading::convert`) and a bf16 `__hmax` select (`reading::select::ordered_arms`).
+through `arithmetic::exponent`, the readings the PTX frontend shares; so do a word read as an f32 or
+as bf16 halves and the fp8 packing of `v_cvt_pk_{fp8,bf8}_f32` (`arithmetic::encoding`), `v_bitop3`
+(`arithmetic::lut`), `v_cmp_eq_u32` of f32 words (`arithmetic::compare`), `v_cvt_{i,u}32_f32` and the
+f64 conversions (`arithmetic::convert`) and a bf16 `__hmax` select (`arithmetic::select::ordered_arms`).
 F32 e64 comparisons, e64 selects, f32 FMA and three-source f32 operations accept absolute-value
 and negation input modifiers on any source; these operate on mathematical expressions.
 E64 comparisons write VCC or an SGPR pair.

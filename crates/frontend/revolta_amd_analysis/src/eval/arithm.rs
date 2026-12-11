@@ -3,8 +3,8 @@
 
 use std::num::NonZeroI64;
 
-use revolta_expr::arithmetic::reading::encoding::{F8Format, FloatFormat};
-use revolta_expr::arithmetic::reading::{compare, convert, exponent, lut, select};
+use revolta_expr::arithmetic::encoding::{F8Format, FloatFormat};
+use revolta_expr::arithmetic::{compare, convert, exponent, lut, select};
 use revolta_expr::symbolic_full::{
     self, ExprArena, ExprId, ExprNode, IntegerRounding, Real, Type, Width,
 };

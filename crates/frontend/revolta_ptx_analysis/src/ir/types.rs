@@ -2,7 +2,7 @@
 //! compatibility checking.
 
 use crate::frontend::ast::ScalarType;
-use revolta_expr::arithmetic::reading::encoding::FloatFormat;
+use revolta_expr::arithmetic::encoding::FloatFormat;
 
 /// Register storage class (determines which register array a value lives in)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

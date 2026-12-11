@@ -1,5 +1,5 @@
 //! Concrete bit patterns read at PTX's float types: each type names a format of
-//! `revolta_expr::arithmetic::reading::encoding`, which decodes the bits; a NaN encoding is a
+//! `revolta_expr::arithmetic::encoding`, which decodes the bits; a NaN encoding is a
 //! loud error here, with the instruction it reached.
 
 use crate::frontend::ast::ScalarType;
@@ -7,7 +7,7 @@ use crate::frontend::ast::ScalarType;
 use crate::eval::error::{EvalError, EvalResult};
 use crate::ir::InstrId;
 use crate::ir::types::ScalarTypeExt;
-use revolta_expr::arithmetic::reading::encoding;
+use revolta_expr::arithmetic::encoding;
 use revolta_expr::symbolic_full::{ExprArena, ExprId};
 
 /// Read `e` at float/fp8 type `ty`: a concrete `IntConst` decodes at `ty`'s
