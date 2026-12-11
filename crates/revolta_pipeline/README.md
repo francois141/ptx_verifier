@@ -206,9 +206,6 @@ rest serves the PTX suites:
   files.
 - Race and deadlock tests assert on the failed check's **typed witness** (the
   byte, the two threads, the access modes, the async op), not on message text.
-- With `REVOLTA_VIZ_DIR` set, every run is recorded into that `revolta_viz` store,
-  keyed `<suite>/<test>[~<n>]`, the suite being the ISA and the test's module
-  (`ptx_accepted_tests`, `amd_graph_tests`; `just viz`).
 
 ### Suites
 

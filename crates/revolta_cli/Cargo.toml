@@ -27,7 +27,6 @@ revolta_graph_check.workspace = true
 revolta_pipeline.workspace = true
 revolta_ptx_analysis.workspace = true
 revolta_spec.workspace = true
-revolta_viz.workspace = true
 
 anyhow.workspace = true
 clap.workspace = true

@@ -18,7 +18,6 @@ revolta_pipeline = { path = "./crates/revolta_pipeline" }
 revolta_ptx_analysis = { path = "./crates/frontend/revolta_ptx_analysis" }
 revolta_spec = { path = "./crates/revolta_spec" }
 revolta_trainium_analysis = { path = "./crates/frontend/revolta_trainium_analysis" }
-revolta_viz = { path = "./crates/revolta_viz" }
 
 anyhow = "1.0"
 ansi_term = "0.12.1"

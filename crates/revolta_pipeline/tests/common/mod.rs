@@ -1,23 +1,16 @@
 //! Helpers shared by the end-to-end test crates: PTX loading, parsing, launch
 //! configs, running a kernel through `revolta_pipeline::verify_kernel` (the
 //! analysis stage, then the graph branch), and output rendering; [`amd`] does the same for AMD
-//! kernels and [`trainium`] for NKI kernels. With `REVOLTA_VIZ_DIR` set (`just viz`), every
-//! kernel run is also recorded for the graph viewer.
+//! kernels and [`trainium`] for NKI kernels.
 
 #![allow(dead_code)]
 
 pub mod amd;
 pub mod trainium;
 
-use std::cell::Cell;
-use std::collections::HashMap;
-use std::fmt::Write;
-use std::num::NonZeroU32;
-use std::ops::Deref;
-use std::path::{Path, PathBuf};
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::{
-    AbortCause, AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext, Terminal,
+    AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext, Terminal,
 };
 use revolta_graph_check::{GraphConclusion, GraphReport, Property, Verdict};
 use revolta_pipeline::{KernelVerification, verify_kernel};
@@ -30,7 +23,10 @@ use revolta_ptx_analysis::{
     TensorInterleaveLayout, TensorMapMode, TensorMapValue, TensorSwizzleAtomicity,
     TensorSwizzleMode, analyze,
 };
-use revolta_viz::{Outcome, Run, RunId, write_run};
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 
 /// The PTX test kernel at `tests/ptx/<name>.ptx` as source text, or as a
 /// parsed module with `ptx!(parse "<name>")`.
@@ -73,7 +69,7 @@ pub fn ptx_path(name: &str) -> PathBuf {
         .join(format!("{name}.ptx"))
 }
 
-/// A parsed PTX module with the text it was parsed from, which the graph viewer shows.
+/// A parsed PTX module with the text it was parsed from.
 pub struct Ptx {
     pub module: Module,
     pub source: String,
@@ -89,97 +85,22 @@ impl Deref for Ptx {
     }
 }
 
-fn record(ptx: &Ptx, outcome: Outcome) {
-    let file = ptx.file.map(|name| format!("{name}.ptx"));
-    record_run(file.as_deref(), &ptx.source, outcome);
-}
-
-/// With `REVOLTA_VIZ_DIR` set, write the run of `source` (read from `file`) into that store for
-/// `revolta viz`, keyed by the suite (the ISA's test binary and the test's module, e.g.
-/// `ptx_accepted_tests`), the test (libtest names each test's thread after its path) and the
-/// run's position in the test: a fresh thread per test restarts the count.
-fn record_run(file: Option<&str>, source: &str, outcome: Outcome) {
-    let Some(dir) = std::env::var_os("REVOLTA_VIZ_DIR") else {
-        return;
-    };
-    thread_local! {
-        static RUNS: Cell<u32> = const { Cell::new(0) };
-    }
-    let ordinal = RUNS.with(|runs| {
-        runs.set(runs.get() + 1);
-        runs.get()
-    });
-    let thread = std::thread::current();
-    let path = thread.name().unwrap_or("unnamed");
-    let isa = env!("CARGO_CRATE_NAME").trim_end_matches("_tests");
-    let (suite, test) = match path.split_once("::") {
-        Some((module, test)) => (format!("{isa}_{module}"), test),
-        None => (env!("CARGO_CRATE_NAME").to_string(), path),
-    };
-    let id = RunId {
-        suite,
-        test: test.to_string(),
-        ordinal: NonZeroU32::new(ordinal).expect("the count starts at 1"),
-    };
-    let run = Run {
-        id: &id,
-        ptx_file: file,
-        source,
-        outcome,
-    };
-    let dir = Path::new(&dir);
-    write_run(dir, &run).unwrap_or_else(|e| panic!("record into {}: {e}", dir.display()));
-}
-
-/// An analysis that never started, for the graph viewer: a kernel Revolta cannot lower is
-/// unsupported.
-fn not_started(e: &AnalysisError) -> Outcome<'static> {
-    let cause = match e {
-        AnalysisError::Lower(_) => AbortCause::Unsupported,
-        AnalysisError::KernelNotFound { .. } | AnalysisError::Eval(_) => AbortCause::Error,
-    };
-    Outcome::NotStarted {
-        cause,
-        error: e.to_string(),
-    }
-}
-
-/// `verify_kernel`, recorded for the graph viewer.
+/// `verify_kernel`: the analysis stage, then the graph branch.
 pub fn verify(
     ptx: &Ptx,
     kernel: Option<&str>,
     config: AnalysisConfig,
 ) -> Result<KernelVerification, AnalysisError> {
-    let verified = verify_kernel(ptx, kernel, config);
-    let outcome = match &verified {
-        Ok(v) => Outcome::Executed {
-            graph: &v.analysis.graph,
-            arena: v.analysis.arena(),
-            report: Some(&v.graph),
-        },
-        Err(e) => not_started(e),
-    };
-    record(ptx, outcome);
-    verified
+    verify_kernel(ptx, kernel, config)
 }
 
-/// The analysis stage alone (no graph check), recorded for the graph viewer.
+/// The analysis stage alone (no graph check).
 pub fn analyze_only(
     ptx: &Ptx,
     kernel: Option<&str>,
     config: AnalysisConfig,
 ) -> Result<AnalysisResult, AnalysisError> {
-    let analyzed = analyze(ptx, kernel, config);
-    let outcome = match &analyzed {
-        Ok(r) => Outcome::Executed {
-            graph: &r.graph,
-            arena: r.arena(),
-            report: None,
-        },
-        Err(e) => not_started(e),
-    };
-    record(ptx, outcome);
-    analyzed
+    analyze(ptx, kernel, config)
 }
 
 /// One kernel through the analysis stage and the graph branch.

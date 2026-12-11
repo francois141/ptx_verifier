@@ -19,7 +19,6 @@ codes, and expression output).
 | `revolta verify <file> <spec> -k K --dim N=..` | one kernel against a `.spec` (file or inline string), through both branches and `decide` | 0 / 1 / 2 |
 | `revolta solve <file> --spec SPEC --dim N=..` | PTX, AMD or Trainium kernel checked by the canonical solver | 0 / 1 / 2 |
 | `revolta extract lean <file> --spec SPEC --dim N=.. -o challenge.lean` | graph checks followed by Lean proof obligations; requires a spec, including one supplied by `--config` | 0 / 1 |
-| `revolta viz <store> -o page.html` | the `revolta_viz` page over a run store | |
 
 ## Flow of a command
 

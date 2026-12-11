@@ -36,7 +36,6 @@ crates/
 │   ├── revolta_equivalence/ # Equivalence checking of expressions (decision procedure, VC dumps)
 │   └── revolta_lean/   # Lean proofs of extracted obligations (acceptance check, agent tools over MCP, Claude Code prover)
 ├── revolta_pipeline/   # Analysis -> {equivalence, graph} branches -> ACCEPT/REJECT/UNKNOWN; every end-to-end PTX test
-├── revolta_viz/        # Event-graph viewer (run store -> one self-contained HTML page)
 └── revolta_cli/        # Command-line interface
 ```
 
@@ -45,10 +44,9 @@ crates/
 Direct dependencies of each crate:
 
 ```
-revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph_check, revolta_graph, revolta_viz, revolta_spec, revolta_expr, revolta_common
-revolta_viz          → revolta_graph_check, revolta_graph, revolta_expr
+revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_lean         → revolta_common
-revolta_pipeline     → revolta_ptx_analysis, revolta_amd_analysis, revolta_trainium_analysis, revolta_equivalence, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common (+ dev: revolta_viz)
+revolta_pipeline     → revolta_ptx_analysis, revolta_amd_analysis, revolta_trainium_analysis, revolta_equivalence, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_equivalence  → revolta_expr, revolta_common (+ dev: revolta_spec)
 revolta_spec         → revolta_expr, revolta_common
 revolta_ptx_analysis → revolta_graph, revolta_expr, revolta_common
@@ -1298,10 +1296,7 @@ PTX kernels from `tests/ptx/` through `verify_kernel` (`common::check` /
 
 Every suite reaches the analysis through `common` (`verify`, `analyze_only`,
 `check`, `run_kernel`), whose `parse` returns a `Ptx` (module + source text +
-test file name). With `REVOLTA_VIZ_DIR` set, each of them records the run into
-that `revolta_viz` store, keyed `<suite>/<test>[~<n>]`, the suite being the ISA and the
-test's module (`ptx_accepted_tests`; libtest names each test's thread after its path; `n`
-counts the test's runs).
+test file name).
 
 ## Crate: revolta_equivalence
 
@@ -1423,31 +1418,6 @@ is private; `lib.rs` re-exports the API.
   and handed to `observer` (`revolta_py`'s `prove_lean(verbose=True)` prints them).
   `check_lean_proof` runs the check alone.
 
-## Crate: revolta_viz
-
-**Path**: `crates/revolta_viz/`
-
-The event-graph viewer; depends only on `revolta_graph`, `revolta_graph_check`
-(findings, pipeline edges) and `revolta_expr` (stored values). `write_run(dir,
-&Run)` stores one run (`Outcome::Executed { graph, arena, report }` or
-`NotStarted { cause, error }`, `cause` being `Unsupported` when lowering failed)
-as a `revolta-viz 1` JSON document plus a `.meta.json` summary. A run's status is
-race-free, race-condition (a memory-conflict, proxy-order or tensor-order
-failure), check-failed, deadlock, unsupported, unknown, error, or unchecked (no
-graph check run).
-`write_page(dir, out)` inlines `viewer/{page.html,style.css,app.js}` and every
-stored run into one self-contained HTML page. Documents are compact
-(events are rows of indices into interned string and detail-pair tables, each
-async op is `[issue, completion, effects...]`) and embedded as inert
-`<script type="application/json">` blocks the page parses only when a run is
-opened. The page lays each run out as a space-time diagram: a lane per thread,
-per issuing thread's async ops and per sync object, rows by longest-path
-layering over program order and the typed edges, the checks' witnesses and a
-stuck trace's blocked threads ringed, and the PTX source behind every pc.
-Around the diagram: an overview of every run (statuses, suites) while none is
-open, a step ruler, an overview map while zoomed in, a legend that highlights
-or steps through one event kind, and keyboard navigation (`?` lists the keys).
-
 ## Crate: revolta_cli
 
 **Path**: `crates/revolta_cli/`
@@ -1473,7 +1443,6 @@ Commands:
   when every checked element is proved equivalent.
 - `revolta verify <file> <spec>` - one kernel against a spec, through both
   branches and `decide` (exit 0/1/2).
-- `revolta viz <store> -o <page>.html` - the `revolta_viz` page over a run store.
 
 Every run writes a `revolta_common::run_log` file (`--log-dir`/
 `--no-log-file`).
@@ -1561,7 +1530,6 @@ Global, shared, local, param memories are separate `Memory` instances, matching 
 just check # run linters
 just test  # run tests
 just python-env # make target/revolta-python (numpy), the Python NKI kernels are traced with
-just viz   # record every revolta_pipeline test run, write target/revolta-viz/revolta-graphs.html
 just extract-lean # write the AMD sigmoid Lean challenge, target/lean/sigmoid.lean
 ```
 

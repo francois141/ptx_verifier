@@ -23,7 +23,6 @@ revolta_trainium_analysis.workspace = true
 
 [dev-dependencies]
 revolta_trainium_analysis.workspace = true
-revolta_viz.workspace = true
 
 [[test]]
 name = "ptx_tests"

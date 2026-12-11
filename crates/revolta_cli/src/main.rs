@@ -1,8 +1,7 @@
 //! Revolta CLI - PTX analysis tool: `parse <file>` (syntax check), `analyze <file>` (symbolically
 //! execute one kernel), `compare <file1> <file2>` (equivalence), `verify <file>` (against a spec),
 //! `solve <file>` (any ISA's kernel, optionally checked against a spec),
-//! `extract lean <file>` (graph checks followed by Lean proof obligations),
-//! `viz <store>` (the event-graph viewer page over recorded runs).
+//! `extract lean <file>` (graph checks followed by Lean proof obligations).
 
 mod cli;
 mod commands;
@@ -17,9 +16,7 @@ use clap::Parser;
 use revolta_common::run_log;
 
 use cli::{Cli, Commands, ExtractFormat};
-use commands::{
-    cmd_analyze, cmd_compare, cmd_extract_lean, cmd_parse, cmd_solve, cmd_verify, cmd_viz,
-};
+use commands::{cmd_analyze, cmd_compare, cmd_extract_lean, cmd_parse, cmd_solve, cmd_verify};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -31,7 +28,6 @@ fn main() -> ExitCode {
         Commands::Verify(_) => "verify",
         Commands::Solve(_) => "solve",
         Commands::Extract { .. } => "extract lean",
-        Commands::Viz(_) => "viz",
     };
     let mut log = run_log::RunLog::open(&cli.log_dir, command_name, cli.no_log_file);
 
@@ -52,7 +48,6 @@ fn main() -> ExitCode {
         Commands::Extract {
             format: ExtractFormat::Lean(args),
         } => cmd_extract_lean(args, &mut log),
-        Commands::Viz(args) => cmd_viz(&args),
     };
 
     if let Some(path) = log.path() {

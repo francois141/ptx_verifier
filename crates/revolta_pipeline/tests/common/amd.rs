@@ -1,6 +1,6 @@
 //! AMD test helpers require a verified graph before returning outputs for snapshots, specs or
 //! Lean export. Snapshot files contain one `array[index] = expr` line; `REVOLTA_BLESS=1` rewrites
-//! them. `check_amd` also records runs for the graph viewer.
+//! them.
 
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write};
@@ -13,9 +13,6 @@ use revolta_amd_analysis::{
 };
 use revolta_expr::SymbolicOutputs;
 use revolta_graph_check::{GraphConclusion, GraphReport, check_graph};
-use revolta_viz::Outcome;
-
-use super::record_run;
 
 /// The source text of the AMD test kernel `tests/amd/<name>.s`.
 #[allow(unused_macros)]
@@ -109,12 +106,6 @@ pub fn check_amd_launch(
     let analysis = analyze(&parsed, launch, kernarg, arrays)
         .unwrap_or_else(|e| panic!("{file}: analysis cannot start: {e}"));
     let report = check_graph(&analysis.graph);
-    let outcome = Outcome::Executed {
-        graph: &analysis.graph,
-        arena: analysis.arena(),
-        report: Some(&report),
-    };
-    record_run(Some(file), source, outcome);
     AmdChecked { analysis, report }
 }
 

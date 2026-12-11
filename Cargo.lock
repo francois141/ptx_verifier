@@ -513,7 +513,6 @@ dependencies = [
  "revolta_pipeline",
  "revolta_ptx_analysis",
  "revolta_spec",
- "revolta_viz",
 ]
 
 [[package]]
@@ -596,7 +595,6 @@ dependencies = [
  "revolta_ptx_analysis",
  "revolta_spec",
  "revolta_trainium_analysis",
- "revolta_viz",
  "rug",
 ]
 
@@ -648,16 +646,6 @@ dependencies = [
  "revolta_graph",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "revolta_viz"
-version = "0.1.0"
-dependencies = [
- "id_collections",
- "revolta_expr",
- "revolta_graph",
- "revolta_graph_check",
 ]
 
 [[package]]

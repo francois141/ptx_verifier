@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::{AnalyzeArgs, CompareArgs, ExtractLeanArgs, SolveArgs, VerifyArgs, VizArgs};
+use crate::commands::{AnalyzeArgs, CompareArgs, ExtractLeanArgs, SolveArgs, VerifyArgs};
 
 /// Log level for controlling output verbosity
 #[cfg(feature = "logging")]
@@ -95,10 +95,6 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         format: ExtractFormat,
     },
-
-    /// Build the event-graph viewer: one self-contained HTML page over a store of recorded runs
-    /// (`just viz` records every revolta_pipeline test into one, then builds the page)
-    Viz(VizArgs),
 }
 
 #[derive(Subcommand)]

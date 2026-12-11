@@ -51,15 +51,6 @@ format-rust:
 format-python:
     uv run ruff format crates/revolta_py crates/frontend/revolta_trainium_analysis/tracer
 
-# ===== Tools ==================================================================
-
-# A failing test does not stop the page: it still shows the runs the test recorded.
-# Record the event graph of every revolta_pipeline test run into one self-contained viewer page
-viz out="target/revolta-viz/revolta-graphs.html": python-env
-    rm -rf target/revolta-viz/runs
-    -REVOLTA_VIZ_DIR="{{justfile_directory()}}/target/revolta-viz/runs" cargo test --release --no-fail-fast -p revolta_pipeline -- --test-threads 16
-    cargo run --release -q -p revolta_cli -- --no-log-file viz target/revolta-viz/runs -o "{{out}}"
-
 # ===== PTX ====================================================================
 
 # Run revolta_pipeline's PTX kernel suites
