@@ -1,0 +1,85 @@
+.version 8.6
+.target sm_100a
+.address_size 64
+
+.visible .entry grid_gemm(
+    .param .u64 A,
+    .param .u64 B,
+    .param .u64 C,
+    .param .u32 M,
+    .param .u32 N,
+    .param .u32 K
+)
+.reqntid 2, 2, 1
+{
+    .reg .pred %p<8>;
+    .reg .u32 %r<24>;
+    .reg .u64 %rd<12>;
+    .reg .f32 %f<8>;
+    .shared .align 16 .b8 tile_a[16];
+    .shared .align 16 .b8 tile_b[16];
+
+    ld.param.u64 %rd0, [A];
+    ld.param.u64 %rd1, [B];
+    ld.param.u64 %rd2, [C];
+    ld.param.u32 %r20, [M];
+    ld.param.u32 %r21, [N];
+    ld.param.u32 %r22, [K];
+    mov.u32 %r0, %tid.x;
+    mov.u32 %r1, %tid.y;
+    mov.u32 %r2, %ctaid.x;
+    mov.u32 %r3, %ctaid.y;
+    mad.lo.u32 %r4, %r2, 2, %r0;
+    mad.lo.u32 %r5, %r3, 2, %r1;
+    mad.lo.u32 %r6, %r1, 2, %r0;
+    mul.lo.u32 %r6, %r6, 4;
+    mov.u32 %r7, tile_a;
+    mov.u32 %r8, tile_b;
+    add.u32 %r9, %r7, %r6;
+    add.u32 %r10, %r8, %r6;
+    mad.lo.u32 %r11, %r1, 8, %r7;
+    mad.lo.u32 %r12, %r0, 4, %r8;
+    mov.u32 %r13, 0;
+    mov.f32 %f0, 0f00000000;
+
+TILE:
+    add.u32 %r14, %r13, %r0;
+    add.u32 %r15, %r13, %r1;
+    mad.lo.u32 %r16, %r5, %r22, %r14;
+    mad.lo.u32 %r17, %r15, %r21, %r4;
+    mul.wide.u32 %rd3, %r16, 4;
+    mul.wide.u32 %rd4, %r17, 4;
+    add.u64 %rd5, %rd0, %rd3;
+    add.u64 %rd6, %rd1, %rd4;
+    setp.lt.u32 %p0, %r5, %r20;
+    setp.lt.u32 %p1, %r14, %r22;
+    and.pred %p2, %p0, %p1;
+    setp.lt.u32 %p3, %r4, %r21;
+    setp.lt.u32 %p4, %r15, %r22;
+    and.pred %p5, %p3, %p4;
+    mov.f32 %f1, 0f00000000;
+    mov.f32 %f2, 0f00000000;
+    @%p2 ld.global.f32 %f1, [%rd5];
+    @%p5 ld.global.f32 %f2, [%rd6];
+    st.shared.f32 [%r9], %f1;
+    st.shared.f32 [%r10], %f2;
+    bar.sync 0;
+    ld.shared.f32 %f3, [%r11];
+    ld.shared.f32 %f4, [%r12];
+    fma.rn.f32 %f0, %f3, %f4, %f0;
+    ld.shared.f32 %f5, [%r11+4];
+    ld.shared.f32 %f6, [%r12+8];
+    fma.rn.f32 %f0, %f5, %f6, %f0;
+    bar.sync 0;
+    add.u32 %r13, %r13, 2;
+    setp.lt.u32 %p7, %r13, %r22;
+    @%p7 bra TILE;
+
+    and.pred %p0, %p0, %p3;
+    @!%p0 ret;
+    mad.lo.u32 %r18, %r5, %r21, %r4;
+    mul.wide.u32 %rd7, %r18, 4;
+    add.u64 %rd9, %rd2, %rd7;
+    st.global.f32 [%rd9], %f0;
+    ret;
+}

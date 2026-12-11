@@ -15,6 +15,16 @@ artifacts and never call each other or the stage.
 
 ## API
 
+- **`verify_grid(module, kernel, config, max_ctas) -> GridVerification`**
+  (`grid.rs`): the opt-in bounded PTX grid path. It lowers once, executes and
+  checks every CTA independently, and checks cross-CTA global byte effects,
+  including async accesses and non-output arrays. `run.solve(&spec, &options)`
+  returns a `GridSolution` with both the canonical solution and the full grid
+  decision. Output indices are merged without choosing a winner for duplicate
+  writes. Every CTA must verify and the whole grid must have no global
+  read/write or write/write overlap before equivalence can yield ACCEPT.
+  The existing single-CTA APIs and CLI are unchanged. See the
+  [grid design](../frontend/revolta_ptx_analysis/grid.md) for bounds and limits.
 - **`verify_kernel(module, kernel, config) -> KernelVerification`**
   (`kernel.rs`): runs the analysis, then `revolta_graph::check_graph` on its
   graph. Returns the analysis result with the graph report, and how long each took
@@ -49,6 +59,12 @@ Each ISA is one test target, `tests/<isa>/main.rs`, its suites modules beside it
 `cargo test -p revolta_pipeline --test amd_tests` (or `ptx_tests`, `trainium_tests`), with a
 module filter such as `-- equivalence_tests::` to run one suite. The analysis crates keep
 only inline unit tests of their internals.
+
+`ptx/grid_tests.rs` proves every output of a shared-memory tiled GEMM across
+multiple CTAs, including M/N/K tails. It also checks nonzero-CTA arithmetic
+errors, missing tiles under sampling, three-dimensional grids, separate shared
+and mbarrier state, async global reads, overlapping byte footprints outside
+outputs, duplicate writers, failed later CTAs and grid-wide instruction limits.
 
 - `ptx/aggregation_tests.rs`: real kernels through both branches and `decide`.
 - `amd/accepted_tests.rs`: AMD fixtures expected to complete and verify, their symbolic

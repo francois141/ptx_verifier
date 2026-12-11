@@ -16,6 +16,7 @@
 pub mod aggregate;
 pub mod equivalence;
 pub mod frontend;
+mod grid;
 pub mod kernel;
 pub mod solve;
 pub mod stages;
@@ -23,6 +24,7 @@ pub mod stages;
 pub use aggregate::{Decision, GraphBranch, KernelEvidence, Verdict, decide};
 pub use equivalence::{Element, EquivalenceVerdict, check_equivalence, confirm_differences};
 pub use frontend::{Frontend, FrontendError, GraphEvidence, Isa, KernelRun, SolveError, Solvers};
+pub use grid::{GridAccess, GridConflict, GridSolution, GridVerification, verify_grid};
 pub use kernel::{KernelVerification, verify_kernel};
 pub use solve::{
     DEFAULT_LEAN_NAMESPACE, InvalidSpec, LeanChallenge, LeanProver, LeanSolution, Solution, Solver,

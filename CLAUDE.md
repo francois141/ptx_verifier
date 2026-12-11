@@ -352,6 +352,13 @@ crate-level docs in `lib.rs` are the contract.
 
 **Path**: `crates/frontend/revolta_ptx_analysis/`
 
+`analyze_grid(module, kernel, config, max_ctas)` (`grid.rs`) is an opt-in bounded
+grid execution: lower once, run every CTA with isolated interpreter state, and
+retain all graphs with one append-only expression arena. `GridAnalysis` merges
+output indices, making them unavailable on a CTA failure or duplicate writer.
+It shares no mutable memory or scheduling state between CTAs. See
+`crates/frontend/revolta_ptx_analysis/grid.md` for the design and limits.
+
 Every module but `frontend` is private: `lib.rs` re-exports the whole API (`analyze`,
 `AnalysisResult`, `AnalysisParts`, `AnalysisError`, `lower_entries`, `write_op_counts`, the
 `AnalysisConfig` types, `EvalError`, `ClcMisuse`, `OutputsUnavailable`,
@@ -1155,6 +1162,14 @@ none turns an unsupported case into `Pass`. Reads only the rest of `revolta_grap
 ## Crate: revolta_pipeline
 
 **Path**: `crates/revolta_pipeline/`
+
+`verify_grid(module, kernel, config, max_ctas)` checks every graph of the bounded
+PTX grid path, then finds unordered cross-CTA global read/write or write/write
+byte overlap, including async effects and non-output arrays. Its `solve` method
+checks the full merged output footprint against a spec with the canonical
+solver and returns both the solution and grid decision. `ptx/grid_tests.rs`
+exercises shared-memory tiled GEMM and tails, missing or incorrect later tiles,
+three-dimensional grids, isolated CTA state, partial executions and conflicts.
 
 The integration point: `verify_kernel(module, kernel, config)` (analysis stage
 + the graph branch's ten checks),

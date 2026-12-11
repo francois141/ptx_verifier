@@ -283,6 +283,15 @@ impl<'p> Interpreter<'p> {
         config: AnalysisConfig,
         provenance: Provenance,
     ) -> EvalResult<Self> {
+        Self::with_arena(program, config, provenance, ExprArena::new())
+    }
+
+    pub(crate) fn with_arena(
+        program: &'p LoweredProgram,
+        config: AnalysisConfig,
+        provenance: Provenance,
+        mut arena: ExprArena,
+    ) -> EvalResult<Self> {
         let n_threads = config.num_threads();
         if n_threads == 0 {
             return Err(EvalError::Config {
@@ -294,7 +303,6 @@ impl<'p> Interpreter<'p> {
             .validate()
             .map_err(|message| EvalError::Config { message })?;
 
-        let mut arena = ExprArena::new();
         let undefined = arena.undefined();
 
         // Bind parameters positionally.

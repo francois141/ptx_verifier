@@ -7,6 +7,7 @@ pub mod frontend;
 mod analysis;
 mod config;
 mod eval;
+mod grid;
 mod ir;
 mod launch_file;
 mod lower;
@@ -21,6 +22,7 @@ pub use config::{
 pub use eval::{
     ClcMisuse, ClusterBarrierMisuse, EvalError, OutputsUnavailable, Stats, ThreadId, TmaMisuse,
 };
+pub use grid::{CtaExecution, CtaId, GridAnalysis, GridOutputsUnavailable, analyze_grid};
 pub use ir::tensor_map::{
     Im2colBox, TensorElemType, TensorFillMode, TensorInterleaveLayout, TensorSwizzleAtomicity,
     TensorSwizzleMode,
