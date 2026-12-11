@@ -345,6 +345,18 @@ Pass `config` to `solve` or `extract_lean` after the kernel path, as in the quic
 ## Citation · BibTeX
 
 ```bibtex
+@misc{costa2026revoltamultiisaframeworkverifying,
+      title={Revolta: A Multi-ISA Framework for Verifying Machine Learning Kernels}, 
+      author={Francois Costa and Mark Chen and Merritt Vassallo and Christos Kozyrakis and Thomas Bourgeat and Alex Aiken and Charly Castes and Azalia Mirhoseini},
+      year={2026},
+      eprint={2612.14258},
+      archivePrefix={arXiv},
+      primaryClass={cs.PL},
+      url={https://arxiv.org/abs/2612.14258}, 
+}
+```
+
+```bibtex
 @misc{costa2026aicompilercompilingtriton,
       title={AI as a Compiler: Compiling Triton kernels without the Triton compiler},
       author={François Costa and Charly Castes and Thomas Bourgeat and Azalia Mirhoseini},
