@@ -8,7 +8,7 @@ use revolta_equivalence::check::{
 };
 use revolta_equivalence::numeric::verify_verdict;
 use revolta_expr::SymbolicOutputs;
-use revolta_expr::arithmetic::rewrite::{self, Rewrites};
+use revolta_expr::symbolic_simplified::rewrite::{self, Rewrites};
 
 /// An output element: its array and index.
 pub type Element = (String, u64);
