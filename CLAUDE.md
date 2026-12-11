@@ -35,7 +35,9 @@ crates/
 │   ├── revolta_equivalence/ # Equivalence checking of expressions (decision procedure, VC dumps)
 │   └── revolta_lean/   # Lean proofs of extracted obligations (acceptance check, agent tools over MCP, Claude Code prover)
 ├── revolta_pipeline/   # Analysis -> {equivalence, graph} branches -> ACCEPT/REJECT/UNKNOWN; every end-to-end PTX test
-└── revolta_cli/        # Command-line interface
+└── integration/      # The entry points over the pipeline
+    ├── revolta_cli/    # Command-line interface
+    └── revolta_py/     # Python bindings (the `revolta` module)
 ```
 
 ### Dependency Graph
@@ -44,6 +46,7 @@ Direct dependencies of each crate:
 
 ```
 revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph, revolta_spec, revolta_expr, revolta_common
+revolta_py           → revolta_pipeline, revolta_lean, revolta_equivalence, revolta_ptx_analysis, revolta_trainium_analysis, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_lean         → revolta_common
 revolta_pipeline     → revolta_ptx_analysis, revolta_amd_analysis, revolta_trainium_analysis, revolta_equivalence, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_equivalence  → revolta_expr, revolta_common (+ dev: revolta_spec)
@@ -1406,7 +1409,7 @@ is private; `lib.rs` re-exports the API.
 
 ## Crate: revolta_cli
 
-**Path**: `crates/revolta_cli/`
+**Path**: `crates/integration/revolta_cli/`
 
 Commands:
 

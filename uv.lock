@@ -39,7 +39,7 @@ wheels = [
 [[package]]
 name = "revolta"
 version = "0.1.0"
-source = { editable = "crates/revolta_py" }
+source = { editable = "crates/integration/revolta_py" }
 
 [package.dev-dependencies]
 dev = [
