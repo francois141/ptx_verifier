@@ -33,7 +33,8 @@ memoization, into a **canonical rational form**:
 - Terms and polynomials are interned in one `Session` shared by both kernels
   and all elements (`arena.rs`). Two equal normal forms are then the same id.
 - Operations outside the fragment (sqrt, log, bitwise, comparisons, select,
-  symbolic array reads) become opaque `Atom::Uninterp` atoms. This is sound
+  symbolic array reads) become opaque `Atom::Uninterp` atoms, a `<` or `<=` as its mirrored
+  `>` or `>=`. This is sound
   but incomplete: two such atoms are equal only if they are structurally equal.
 - Fraction equality tries, in order: id comparison, then monomial quotient
   (catches softmax rescaling), then cross-multiplication under a term budget.

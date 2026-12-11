@@ -186,7 +186,9 @@ pub(super) enum LoadCounter {
 pub(crate) struct GuardedLanes {
     /// Each guarded lane, its registers before the instruction, and as the instruction read them.
     lanes: Vec<(usize, LaneRegisters, LaneRegisters)>,
+    /// The SGPRs before the instruction, and as it read them.
     scalar: Box<[ScalarValue]>,
+    read_scalar: Box<[ScalarValue]>,
 }
 
 /// One lane's vector and accumulation registers, its VCC bit as a boolean expression, and each
@@ -242,21 +244,23 @@ impl WaveRegisters {
 
     /// The state of `lanes`' registers and of the SGPRs before a guarded vector instruction.
     /// Where the lane is active an earlier guarded write `select(q, x, y)` holds `x` if `q` is
-    /// its predicate and `y` if `q` is the predicate's negation, so the instruction reads that.
+    /// its predicate and `y` if `q` is the predicate's negation, and a mask bit `p && q` holds
+    /// `q`, so the instruction reads that.
     pub(super) fn guard(
         &mut self,
-        arena: &ExprArena,
+        arena: &mut ExprArena,
         lanes: &[usize],
         conditions: &[ExprId],
     ) -> GuardedLanes {
+        let scalar: Box<[ScalarValue]> = self.scalar.clone().into();
         let mut guarded = Vec::new();
         for &lane in lanes {
+            let condition = conditions[lane];
             let before = self.vector[lane].clone();
             for value in &mut self.vector[lane].values {
                 if let VectorValue::Word(RegValue::Ready(Word::Value(v))) = *value
                     && let ExprNode::Select(q, x, y) = *arena.node(v)
                 {
-                    let condition = conditions[lane];
                     let read = if super::simplify::same(arena, q, condition) {
                         x
                     } else if super::simplify::complements(arena, q, condition) {
@@ -267,11 +271,24 @@ impl WaveRegisters {
                     *value = VectorValue::Word(RegValue::Ready(Word::Value(read)));
                 }
             }
+            if let Some(bit) = self.vector[lane].vcc {
+                self.vector[lane].vcc = Some(super::simplify::assuming(arena, condition, bit));
+            }
+            for (slot, value) in self.scalar.iter_mut().enumerate() {
+                let first = if slot % 2 == 0 { 0 } else { 32 };
+                if let ScalarValue::LaneMask(bits) = value
+                    && (first..first + 32).contains(&lane)
+                {
+                    let bit = &mut bits[lane - first];
+                    *bit = super::simplify::assuming(arena, condition, *bit);
+                }
+            }
             guarded.push((lane, before, self.vector[lane].clone()));
         }
         GuardedLanes {
             lanes: guarded,
-            scalar: self.scalar.clone().into(),
+            read_scalar: self.scalar.clone().into(),
+            scalar,
         }
     }
 
@@ -302,13 +319,16 @@ impl WaveRegisters {
                     *new = Some(arena.select(Type::Bits(Width(32)), condition, n, o));
                 }
             }
-            if let (Some(n), true) = (now.vcc, now.vcc != old.vcc) {
-                now.vcc = Some(super::simplify::and(arena, condition, n));
-            }
+            now.vcc = match now.vcc {
+                _ if now.vcc == read.vcc => old.vcc,
+                Some(n) => Some(super::simplify::and(arena, condition, n)),
+                None => None,
+            };
         }
 
-        for (slot, old) in before.scalar.iter().enumerate() {
-            if self.scalar[slot] == *old {
+        for (slot, (old, read)) in before.scalar.iter().zip(&before.read_scalar).enumerate() {
+            if self.scalar[slot] == *read {
+                self.scalar[slot] = old.clone();
                 continue;
             }
             let first = if slot % 2 == 0 { 0 } else { 32 };
@@ -1260,7 +1280,12 @@ impl WaveRegisters {
             let word = self.read_vgpr_word(lane, reg)?;
             return Ok(VectorValue::Word(RegValue::Ready(word)));
         }
-        let value = self.read_src0(arena, lane, src)?;
+        // A symbolic lane mask is no word: the don't-care half of a pair a compiler moves
+        // whole, an error only if a result uses it.
+        let value = match self.read_src0(arena, lane, src) {
+            Err(EvalError::SymbolicSgpr(_)) => arena.undefined(),
+            read => read?,
+        };
         Ok(VectorValue::Word(RegValue::Ready(Word::Value(value))))
     }
 
@@ -1485,16 +1510,20 @@ fn guarded_vector(
 ) -> Result<VectorValue, EvalError> {
     let word = Type::Bits(Width(32));
     // The else arm over the then arm's write: `select(!p, n, select(p, m, old))` is
-    // `select(p, m, n)`, which no longer carries `old`, an undefined value perhaps.
+    // `select(p, m, n)`, which no longer carries `old`, an undefined value perhaps; a rewrite
+    // in the same arm, `select(p, n, select(p, m, old))`, is `select(p, n, old)`.
     let mut select = |n: ExprId, o: Option<ExprId>| {
         let Some(o) = o else {
             let undefined = arena.undefined();
             return arena.select(word, condition, n, undefined);
         };
-        if let ExprNode::Select(p, m, _) = *arena.node(o)
-            && super::simplify::complements(arena, condition, p)
-        {
-            return arena.select(word, p, m, n);
+        if let ExprNode::Select(p, m, rest) = *arena.node(o) {
+            if super::simplify::complements(arena, condition, p) {
+                return arena.select(word, p, m, n);
+            }
+            if super::simplify::same(arena, condition, p) {
+                return arena.select(word, condition, n, rest);
+            }
         }
         arena.select(word, condition, n, o)
     };

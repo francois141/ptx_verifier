@@ -1392,7 +1392,7 @@ The paper's canonicalizer, in Rust:
   `e^a·e^b` fuses at term multiplication; max/min flatten into sorted atoms;
   ops outside the fragment (sqrt/log/bitwise/comparisons/select/symbolic
   array reads) become opaque `Atom::Uninterp` atoms over an `UninterpOp`
-  enum - sound, incomplete. Fraction equality goes id-compare →
+  enum (`a < b` as `b > a`, `a <= b` as `b >= a`) - sound, incomplete. Fraction equality goes id-compare →
   monomial-quotient (softmax rescaling) → cross-multiplication under a term
   budget. Two load-bearing invariants: single-use chain intermediates stay
   *transient* owned vectors (interning everything retains O(K²) per
