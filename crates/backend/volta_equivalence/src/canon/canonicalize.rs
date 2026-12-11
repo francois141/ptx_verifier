@@ -185,8 +185,9 @@ impl Session {
             ExprNode::LShr(a, b) => self.uninterp2(side, arena, UninterpOp::LShr, *a, *b),
             ExprNode::Eq(a, b) => self.uninterp2(side, arena, UninterpOp::Eq, *a, *b),
             ExprNode::Ne(a, b) => self.uninterp2(side, arena, UninterpOp::Ne, *a, *b),
-            ExprNode::Lt(a, b) => self.uninterp2(side, arena, UninterpOp::Lt, *a, *b),
-            ExprNode::Le(a, b) => self.uninterp2(side, arena, UninterpOp::Le, *a, *b),
+            // `a < b` is `b > a`, so a comparison and its mirror are one atom.
+            ExprNode::Lt(a, b) => self.uninterp2(side, arena, UninterpOp::Gt, *b, *a),
+            ExprNode::Le(a, b) => self.uninterp2(side, arena, UninterpOp::Ge, *b, *a),
             ExprNode::Gt(a, b) => self.uninterp2(side, arena, UninterpOp::Gt, *a, *b),
             ExprNode::Ge(a, b) => self.uninterp2(side, arena, UninterpOp::Ge, *a, *b),
             ExprNode::And(a, b) => self.uninterp2(side, arena, UninterpOp::And, *a, *b),
