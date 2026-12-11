@@ -1,7 +1,7 @@
 //! Python bindings for the Revolta analysis engine (v0: `parse`, `analyze` and `verify` over
 //! PTX source, `solve` / `extract_lean` over a kernel file of any ISA, `prove_lean` /
 //! `check_lean_proof` for Lean proofs of its obligations, and `trace_nki` to check one NKI
-//! call step by step - see `crates/revolta_cli` for the full command set this will grow towards,
+//! call step by step - see `crates/integration/revolta_cli` for the full command set this will grow towards,
 //! notably `compare`).
 
 use pyo3::prelude::*;
