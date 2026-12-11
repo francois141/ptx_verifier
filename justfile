@@ -51,8 +51,6 @@ format-rust:
 format-python:
     uv run ruff format crates/revolta_py crates/frontend/revolta_trainium_analysis/tracer
 
-# ===== Tools ==================================================================
-
 # ===== PTX ====================================================================
 
 # Run revolta_pipeline's PTX kernel suites

@@ -8,15 +8,9 @@
 pub mod amd;
 pub mod trainium;
 
-use std::cell::Cell;
-use std::collections::HashMap;
-use std::fmt::Write;
-use std::num::NonZeroU32;
-use std::ops::Deref;
-use std::path::{Path, PathBuf};
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::{
-    AbortCause, AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext, Terminal,
+    AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext, Terminal,
 };
 use revolta_graph_check::{GraphConclusion, GraphReport, Property, Verdict};
 use revolta_pipeline::{KernelVerification, verify_kernel};
@@ -29,6 +23,10 @@ use revolta_ptx_analysis::{
     TensorInterleaveLayout, TensorMapMode, TensorMapValue, TensorSwizzleAtomicity,
     TensorSwizzleMode, analyze,
 };
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 
 /// The PTX test kernel at `tests/ptx/<name>.ptx` as source text, or as a
 /// parsed module with `ptx!(parse "<name>")`.
