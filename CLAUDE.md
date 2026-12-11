@@ -627,9 +627,7 @@ kernel's large-input branch rescales by f32(e^-64), and over the reals the exact
 is false there.
 Do not add unit tests or `tests.rs` modules: cover execution behavior
 through compiled fixtures in `amd/accepted_tests.rs` and `amd/rejected_tests.rs`.
-See the crate README for ISA references, test commands, and fixture regeneration,
-including the pinned CK Tile forward-attention instance in `ck_fmha.hip` and RMSNorm instance
-in `ck_rmsnorm2d.hip`, and CK's fp32 average-pooling instance in `ck_avgpool2d.hip`.
+See the crate README for ISA references, test commands, and fixture regeneration.
 
 ## Crate: revolta_trainium_analysis
 
@@ -1170,25 +1168,9 @@ elements) and every kernel `Verified` (a kernel whose interpreter records no gra
 `GraphBranch::NotRecorded`, is at best UNKNOWN); any refutation, failed check or
 deadlock is REJECT; anything else is UNKNOWN. Tests:
 `ptx/aggregation_tests.rs` (real kernels through both branches),
-`amd/equivalence_tests.rs` (compiled AMD matmul, MFMA matmul, CK GEMM, CK attention,
-and softmax against their formulas, accounting for CK's column-major B and softmax at
-several workgroup sizes; negative tests swap matmul inputs or attention's query and key,
-or change the softmax row width). CK attention checks two batches and two heads on grid
-(2, 1, 2), all 16,384 outputs with exact per-workgroup footprints, and rejects a wrong Q head
-stride. Workgroups run separately; cross-workgroup races are not checked.
-CK GEMM's main-loop tests check all 1,600 outputs at M=N=40, K=192 and refute swapped inputs.
-CK RMSNorm checks every output of both rows of a 2 x 1,024 tensor and of a padded 1,000-element
-row against `row_rms_norm.spec`, and refutes a wrong epsilon; `amd/graph_tests.rs` requires
-exactly one LDS write per wave.
-CK average pooling checks every output against `avg_pool2d_nhwc.spec` (a `padded` input) for
-unpadded, padded, dilated and two-workgroup launches, each workgroup writing exactly its own
-outputs, with arguments built as CK's host code builds them (`ck_avgpool2d_params`). It
-refutes the undivided sum and padding on the other side. A launch whose output is larger than
-its input must be rejected: CK's output buffer bound drops four of its nine stores, and
-`check_against_spec` reports those outputs as never written (`IndexSetMismatch`). The
-`revolta solve` launch files `revolta_pipeline/tests/amd/composable_kernel/ck_{avgpool2d,fmha,gemm}*.launch.json`
-are snapshots of the argument builders' labelled parameters (`ck_avgpool2d_params`, `ck_fmha_params`, `ck_gemm_params`), rendered by
-`common::amd::Launch` (`REVOLTA_BLESS=1` rewrites them).
+`amd/equivalence_tests.rs` (compiled AMD matmul, MFMA matmul, bf16 MFMA matmul and softmax
+against their formulas, softmax at several workgroup sizes; negative tests swap matmul inputs
+or change the softmax row width).
 `trainium/equivalence_tests.rs` checks that an NKI kernel proved equal to its spec whose
 graph verifies is ACCEPT through `solve` and `decide`, citing `NkiReadAfterWriteOrder`,
 `NkiWriteAfterReadOrder` and `NkiHazardsByPlacedAddress`, and
@@ -1228,10 +1210,10 @@ against one moved offset and the ungathered `data[:, i]`.
 nkilib's kernels (the bugs Revolta found, their fixes, the kernels found correct) are checked
 in `revolta_tests`'s `trainium/` through the Python bindings' `revolta.trace_nki`.
 AMD output checks require the same run's graph to conclude `Verified`: snapshots,
-equivalence comparisons, the Lean challenge, and the grid tests' individual workgroup runs.
+equivalence comparisons and the Lean challenge.
 `amd/graph_tests.rs` checks LDS reuse and pending-read races, and requires the snapshot helper
 to reject a completed kernel with an LDS race. `just amd` runs the accepted, rejected and
-equivalence suites; the full `amd_tests` target also runs graph, grid and Lean tests.
+equivalence suites; the full `amd_tests` target also runs graph and Lean tests.
 `trainium/graph_tests.rs` checks NKI graphs under `BASELINE` unless a test names another
 policy: fixtures whose tiles are written once or rewritten after their readers, and the
 attention samples v1 to v10, verify; each race fixture in `trainium/check_failure/` fails
