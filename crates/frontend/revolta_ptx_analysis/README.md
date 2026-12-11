@@ -13,6 +13,14 @@ It gives no verdict. It runs no race check and no equivalence check. The
 pipeline sends the outputs to `revolta_equivalence` and the graph to
 `revolta_graph::check`.
 
+The opt-in `analyze_grid(module, kernel, config, max_ctas)` API executes every
+CTA of a bounded grid with independent interpreter state and one common
+expression arena. It retains each CTA's graph, merges the written output
+indices, and refuses combined outputs if any CTA fails or two CTAs write one
+element. It gives no grid verdict: `revolta_pipeline::verify_grid` checks every
+graph and the cross-CTA global effects. See [the grid design](grid.md) for
+control flow, memory isolation, limits and the shared-memory GEMM example.
+
 ```rust
 let result = revolta_ptx_analysis::analyze(&module, Some("kernel"), config)?;
 let graph = result.graph();                 // always present (partial on abort)
@@ -143,7 +151,8 @@ constants fold eagerly.
 - **Concreteness**: addresses, branch conditions and sync parameters must be
   concrete, i.e. depend only on thread ids and concrete parameters. Otherwise the
   run fails with `NotConcrete`. One CTA runs, block (0, 0, 0) unless `AnalysisConfig::cta`
-  (a launch file's `cta`) names another; it stands for the grid.
+  (a launch file's `cta`) names another. This path checks only that CTA;
+  `analyze_grid` explicitly enumerates the grid.
 - **Families**: `arithm.rs` (ALU, `cvt`, width canonicalization; the float-bit idioms
   through `revolta_expr::arithmetic`), `warp.rs`
   (`shfl`, `ldmatrix`, `mma.sync`, `wmma`, warp-scoped `tcgen05`),

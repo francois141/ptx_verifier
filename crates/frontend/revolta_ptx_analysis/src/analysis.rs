@@ -169,7 +169,7 @@ pub fn lower_entries(module: &Module) -> Vec<(String, Result<(), LowerError>)> {
         .collect()
 }
 
-/// Lower one kernel and run one candidate execution of CTA (0,0,0) under `config`.
+/// Lower one kernel and run one candidate execution of `config.cta`.
 pub fn analyze(
     module: &Module,
     kernel: Option<&str>,
@@ -189,7 +189,7 @@ pub fn analyze(
 }
 
 /// The launch and target this analysis executes under.
-fn provenance(
+pub(crate) fn provenance(
     module: &Module,
     func: &Function,
     config: &AnalysisConfig,
