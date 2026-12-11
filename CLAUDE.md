@@ -138,7 +138,8 @@ a select around a guarded function, an approximation of a named function), share
 frontends: each is a fact about IEEE 754 or a compiler's lowering, never about an
 instruction set, under the model all frontends use (a symbolic value is a real with no bits,
 a concrete integer is a bit pattern until an instruction reads it at a type, floats are exact
-reals). Three stages, each knowing only what is available to it:
+reals). Two stages, each knowing only what is available to it (the rewrites of the simplified
+graph are `symbolic_simplified/rewrite/`, below):
 
 - `reading/` runs during execution over the full arena: a frontend decodes its operands and
   calls a reading with the typed values in the standard `condition ? then : otherwise` order;
@@ -182,12 +183,6 @@ reals). Three stages, each knowing only what is available to it:
   the bitfield patterns (`bitfield_pattern.rs`, `bit_delta_pattern.rs`, `word_bits.rs`: one
   input bit reached through shifts, masks, xors and permutes, as `scale * ((word >> offset) &
   1)`).
-- `rewrite/` runs over the simplified graph on both sides of an equivalence check
-  (`rewrite_activations`, `Rewrites::{Activations, Disabled}`; never on a Lean claim): PyTorch's
-  tanh GELU into `Gelu`, Hardtanh/LeakyReLU/Softshrink/ELU selects into `max`/`min` forms,
-  LLVM's denormal `exp` and `log` guards into `exp` and `log`, CUDA's accurate `expf` into
-  `exp`, libdevice's `tanhf`/`erff`/`logf`, OCML's `tanhf`/`erff`/`expm1f` and A&S `erf`
-  polynomials into their functions, one module per pattern over `patterns.rs`'s matchers.
 
 ### Simplified expressions (`symbolic_simplified/`)
 
@@ -221,6 +216,12 @@ a positive constant, or a sum, product, `max` or `|x|` of such: a softmax denomi
 - **Comparison**: `Eq`, `Ne`, `Lt`, `Le`, `Gt`, `Ge` (return boolean)
 - **Boolean**: `And`, `Or`, `Not`
 - **Other**: `Select` (ternary), `Min`, `Max`, `Abs`, type conversions
+- **Rewrites** (`rewrite/`): run over the simplified graph on both sides of an equivalence check
+  (`rewrite_activations`, `Rewrites::{Activations, Disabled}`; never on a Lean claim): PyTorch's
+  tanh GELU into `Gelu`, Hardtanh/LeakyReLU/Softshrink/ELU selects into `max`/`min` forms,
+  LLVM's denormal `exp` and `log` guards into `exp` and `log`, CUDA's accurate `expf` into
+  `exp`, libdevice's `tanhf`/`erff`/`logf`, OCML's `tanhf`/`erff`/`expm1f` and A&S `erf`
+  polynomials into their functions, one module per pattern over `patterns.rs`'s matchers.
 
 ### Outputs (`outputs.rs`)
 

@@ -12,7 +12,7 @@ use revolta_common::run_log;
 use revolta_equivalence::EquivCheckOptions;
 use revolta_equivalence::check::EquivCheckReport;
 use revolta_equivalence::equiv::DEFAULT_RECYCLE_TERMS;
-use revolta_expr::arithmetic::rewrite::Rewrites;
+use revolta_expr::symbolic_simplified::rewrite::Rewrites;
 use revolta_pipeline::{
     DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, GraphEvidence, Isa, LeanSolution,
     Solution, Solver, Solvers, SpecCheckTimes, claim, domain,
