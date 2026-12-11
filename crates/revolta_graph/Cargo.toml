@@ -1,0 +1,9 @@
+[package]
+name = "revolta_graph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+revolta_expr.workspace = true
+
+id_collections.workspace = true

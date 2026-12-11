@@ -1,0 +1,37 @@
+[package]
+name = "revolta_pipeline"
+version.workspace = true
+edition.workspace = true
+autotests = false
+
+[features]
+default = []
+logging = ["revolta_common/logging"]  # Full logging when enabled
+
+[dependencies]
+rug.workspace = true
+revolta_amd_analysis.workspace = true
+revolta_common.workspace = true
+revolta_equivalence.workspace = true
+revolta_expr.workspace = true
+revolta_graph.workspace = true
+revolta_graph_check.workspace = true
+revolta_lean.workspace = true
+revolta_ptx_analysis.workspace = true
+revolta_spec.workspace = true
+revolta_trainium_analysis.workspace = true
+
+[dev-dependencies]
+revolta_trainium_analysis.workspace = true
+
+[[test]]
+name = "ptx_tests"
+path = "tests/ptx/main.rs"
+
+[[test]]
+name = "amd_tests"
+path = "tests/amd/main.rs"
+
+[[test]]
+name = "trainium_tests"
+path = "tests/trainium/main.rs"

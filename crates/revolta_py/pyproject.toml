@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "revolta"
+version = "0.1.0"
+description = "Python bindings for the Revolta PTX analysis engine"
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
+
+[dependency-groups]
+dev = ["ruff"]
+
+[tool.maturin]
+manifest-path = "Cargo.toml"
+module-name = "revolta"

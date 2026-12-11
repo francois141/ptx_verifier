@@ -1,0 +1,17 @@
+[package]
+name = "revolta_lean"
+version.workspace = true
+edition.workspace = true
+description = "Lean proofs of Revolta's proof obligations: the acceptance check and a Claude Code prover"
+
+[features]
+default = []
+logging = ["revolta_common/logging"]
+
+[dependencies]
+revolta_expr.workspace = true
+rug.workspace = true
+revolta_common.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true

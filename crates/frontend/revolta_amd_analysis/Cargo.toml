@@ -1,0 +1,10 @@
+[package]
+name = "revolta_amd_analysis"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+id_collections.workspace = true
+revolta_common.workspace = true
+revolta_expr.workspace = true
+revolta_graph.workspace = true

@@ -1,10 +1,10 @@
-# Volta Architecture Documentation
+# Revolta Architecture Documentation
 
 **Purpose**: Codebase context for AI-assisted development
 
 ## Overview
 
-Volta is an abstract interpreter for NVIDIA PTX kernels, implementing the approach from "Equivalence Checking of ML GPU Kernels" (arXiv:2511.12638). It detects data races and verifies kernel equivalence.
+Revolta is an abstract interpreter for NVIDIA PTX kernels, implementing the approach from "Equivalence Checking of ML GPU Kernels" (arXiv:2511.12638). It detects data races and verifies kernel equivalence.
 
 ## Coding practices
 
@@ -23,20 +23,20 @@ Volta is an abstract interpreter for NVIDIA PTX kernels, implementing the approa
 
 ```
 crates/
-├── volta_common/     # Base utilities (spans, file caching, error reporting, run logs)
-├── volta_expr/       # Expression language (full and simplified arenas, lowering, the shared arithmetic idioms, outputs, .vexpr text format)
-├── volta_spec/       # Specs (.spec language -> mathematical form -> FullOutputs)
-├── volta_graph/      # Typed event graph of one candidate execution (model, builder, invariants, dump)
-├── volta_graph_check/ # The seven graph checks of the Volta v2 design (Algorithms 1-7), allocation order and permit, mbarrier release order, and their suite
+├── revolta_common/     # Base utilities (spans, file caching, error reporting, run logs)
+├── revolta_expr/       # Expression language (full and simplified arenas, lowering, the shared arithmetic idioms, outputs, .vexpr text format)
+├── revolta_spec/       # Specs (.spec language -> mathematical form -> FullOutputs)
+├── revolta_graph/      # Typed event graph of one candidate execution (model, builder, invariants, dump)
+├── revolta_graph_check/ # The seven graph checks of the Revolta v2 design (Algorithms 1-7), allocation order and permit, mbarrier release order, and their suite
 ├── frontend/         # One analysis per accelerator
-│   ├── volta_ptx_analysis/ # PTX frontend (lexer, parser) and abstract interpreter (PTX -> expressions + event graph)
-│   ├── volta_amd_analysis/ # AMD kernel analysis
-│   └── volta_trainium_analysis/ # Trainium (NKI) kernel analysis
+│   ├── revolta_ptx_analysis/ # PTX frontend (lexer, parser) and abstract interpreter (PTX -> expressions + event graph)
+│   ├── revolta_amd_analysis/ # AMD kernel analysis
+│   └── revolta_trainium_analysis/ # Trainium (NKI) kernel analysis
 ├── backend/          # The two solvers
-│   ├── volta_equivalence/ # Equivalence checking of expressions (decision procedure, VC dumps)
-│   └── volta_lean/   # Lean proofs of extracted obligations (acceptance check, agent tools over MCP, Claude Code prover)
-├── volta_pipeline/   # Analysis -> {equivalence, graph} branches -> ACCEPT/REJECT/UNKNOWN; every end-to-end PTX test
-└── volta_cli/        # Command-line interface
+│   ├── revolta_equivalence/ # Equivalence checking of expressions (decision procedure, VC dumps)
+│   └── revolta_lean/   # Lean proofs of extracted obligations (acceptance check, agent tools over MCP, Claude Code prover)
+├── revolta_pipeline/   # Analysis -> {equivalence, graph} branches -> ACCEPT/REJECT/UNKNOWN; every end-to-end PTX test
+└── revolta_cli/        # Command-line interface
 ```
 
 ### Dependency Graph
@@ -44,69 +44,69 @@ crates/
 Direct dependencies of each crate:
 
 ```
-volta_cli          → volta_pipeline, volta_equivalence, volta_ptx_analysis, volta_graph_check, volta_graph, volta_spec, volta_expr, volta_common
-volta_lean         → volta_common
-volta_pipeline     → volta_ptx_analysis, volta_amd_analysis, volta_trainium_analysis, volta_equivalence, volta_graph_check, volta_graph, volta_spec, volta_expr, volta_common
-volta_equivalence  → volta_expr, volta_common (+ dev: volta_spec)
-volta_spec         → volta_expr, volta_common
-volta_ptx_analysis → volta_graph, volta_expr, volta_common
-volta_amd_analysis → volta_graph, volta_expr
-volta_trainium_analysis → volta_graph, volta_expr
-volta_graph_check  → volta_graph, volta_common
-volta_graph        → volta_expr
-volta_expr         → volta_common
-volta_common       → (nothing)
+revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common
+revolta_lean         → revolta_common
+revolta_pipeline     → revolta_ptx_analysis, revolta_amd_analysis, revolta_trainium_analysis, revolta_equivalence, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common
+revolta_equivalence  → revolta_expr, revolta_common (+ dev: revolta_spec)
+revolta_spec         → revolta_expr, revolta_common
+revolta_ptx_analysis → revolta_graph, revolta_expr, revolta_common
+revolta_amd_analysis → revolta_graph, revolta_expr
+revolta_trainium_analysis → revolta_graph, revolta_expr
+revolta_graph_check  → revolta_graph, revolta_common
+revolta_graph        → revolta_expr
+revolta_expr         → revolta_common
+revolta_common       → (nothing)
 ```
 
-`volta_ptx_analysis` (the producer) and `volta_equivalence` (the consumer) share
+`revolta_ptx_analysis` (the producer) and `revolta_equivalence` (the consumer) share
 only the expression language; neither depends on the other. Likewise the
-event graph (`volta_graph`) is the analysis's only contract with graph
-verification (`volta_graph_check`). The analysis runs no checker and no
-equivalence and depends on neither branch; only `volta_pipeline` composes the
+event graph (`revolta_graph`) is the analysis's only contract with graph
+verification (`revolta_graph_check`). The analysis runs no checker and no
+equivalence and depends on neither branch; only `revolta_pipeline` composes the
 stage with the branches, and the two branches never depend on each other or on
 the stage. Tests follow the
-split: `volta_equivalence`'s are spec-to-spec (`tests/spec_equivalence_tests.rs`
+split: `revolta_equivalence`'s are spec-to-spec (`tests/spec_equivalence_tests.rs`
 over the `.spec` files in `tests/specs/`, and `tests/spec_identity_tests.rs`:
 one test per `tests/specs/equivalent/<case>_{lhs,rhs}.spec` identity;
-dev-dependency `volta_spec` only), while every kernel-driven test is end-to-end in
-`volta_pipeline/tests/`, one test target per ISA (`ptx_tests`, `amd_tests`,
+dev-dependency `revolta_spec` only), while every kernel-driven test is end-to-end in
+`revolta_pipeline/tests/`, one test target per ISA (`ptx_tests`, `amd_tests`,
 `trainium_tests`: `tests/<isa>/main.rs`, its suites as modules beside its kernels, each
 kernel in its outcome folder: `success/`, `check_failure/` (a graph check rejects it),
 `execution_error/` (lowering or execution rejects it, or it deadlocks), and PTX's
 `negative_equivalence/` and `soundness/`): `common::check` runs
-`volta_pipeline::verify_kernel`, race and deadlock tests assert on the failed
+`revolta_pipeline::verify_kernel`, race and deadlock tests assert on the failed
 property's typed witness, and every kernel run expected to complete must
 conclude `Verified` (not merely unrejected) before its symbolic outputs are
 compared with the kernel's `.out` file
-(`VOLTA_BLESS=1` rewrites them). The analysis crates keep only their inline unit
+(`REVOLTA_BLESS=1` rewrites them). The analysis crates keep only their inline unit
 tests of internals.
 
-## Crate: volta_common
+## Crate: revolta_common
 
-**Path**: `crates/volta_common/`
+**Path**: `crates/revolta_common/`
 
 - `span::Span` - Source location (`start..end` byte offsets, built with `Span::new`)
 - `FileCache` - Caches file content to make sure we always use a consistent version of each file
 - `Locate<E>` - Error wrapper with optional location info (span + file path)
 - `report_error` - Produces an error message from a title, message, span, and file content. Extracts out and includes the code snippet at the given span in the given file content
-- `report::position` - A byte offset's 1-based line, column (in characters) and line text: `report_error`'s `path:line:column` header and `volta_py`'s error messages
+- `report::position` - A byte offset's 1-based line, column (in characters) and line text: `report_error`'s `path:line:column` header and `revolta_py`'s error messages
 - `logging` - The `debug`/`info`/`trace`/`warn` macros every crate logs through: `log`'s own under the `logging` feature, else a stand-in that compiles its arguments in a dead branch, so log-only values still count as used
-- `run_log::RunLog` - Per-invocation log file (`<unix-seconds>-<pid>-<command>.log` under `--log-dir`, default `volta-logs/`), written by the `volta` binary; `tee` mirrors an `env_logger` target into it under its `logging` feature
+- `run_log::RunLog` - Per-invocation log file (`<unix-seconds>-<pid>-<command>.log` under `--log-dir`, default `revolta-logs/`), written by the `revolta` binary; `tee` mirrors an `env_logger` target into it under its `logging` feature
 
 The pattern is to create an error kind type, and then an alias for `Locate` of that error kind. `locate_span` can be used to tag a `Locate` with a span if it does not already have one. `locate_path` can be used to tag a `Locate` with a path if it does not already have one.
 
-## Crate: volta_expr
+## Crate: revolta_expr
 
-**Path**: `crates/volta_expr/`
+**Path**: `crates/revolta_expr/`
 
-The expression language shared by producers (the interpreter, `volta_spec`) and
+The expression language shared by producers (the interpreter, `revolta_spec`) and
 consumers (the decision procedure, the oracle). Depends only on
-`volta_common` (its commutative matchers and monomials). IDs: `ExprId`/`StringId`/`SymbolId` (`SymbolId::fresh()` draws
+`revolta_common` (its commutative matchers and monomials). IDs: `ExprId`/`StringId`/`SymbolId` (`SymbolId::fresh()` draws
 from a process-global counter).
 
 ### Full expressions (`symbolic_full/`) and lowering (`lower.rs`)
 
-Every producer (the PTX, AMD and NKI interpreters, `volta_spec::unfold`) builds
+Every producer (the PTX, AMD and NKI interpreters, `revolta_spec::unfold`) builds
 `symbolic_full`: its own `ExprArena`/`ExprId`/`ExprNode` (the simplified node
 kinds plus the operations kernels name that the simplified form spells out: `Exp2`,
 `Log2`, `Fma`, `Rcp`, `Tanh`, `Rsqrt`, `Sigmoid`, `Copysign`, `Median3`), whose
@@ -125,7 +125,7 @@ the reachable nodes with the simplified constructors, reusing each value, in the
 `arithmetic/lowering/` writes each operation in (below); `lower.rs` holds the traversal, the
 atoms, the `Lowering` mode (`Folded`, `Exact` for a Lean claim) and the width guard
 (`LowerError::BitwiseWidth`: a bitwise operation that stays bitwise must be a 32-bit word).
-`volta_pipeline`, `volta_cli` and `volta_py` lower outputs before the
+`revolta_pipeline`, `revolta_cli` and `revolta_py` lower outputs before the
 equivalence branch, and every `.out` snapshot renders the lowered form.
 Each form's `node.rs` defines its own `Real`, `SymbolId` and `NanError` (the full
 `Real` does no arithmetic); lowering converts constants and gives each machine
@@ -226,20 +226,20 @@ a positive constant, or a sum, product, `max` or `|x|` of such: a softmax denomi
 
 `SymbolicOutputs { arena, outputs }`: one run's written output elements as
 `(index, root ExprId)` per array, sorted by index - the hand-off type (the
-lowering of `AnalysisResult::symbolic_outputs` and of `volta_spec::unfold`'s
+lowering of `AnalysisResult::symbolic_outputs` and of `revolta_spec::unfold`'s
 `FullOutputs`, both sides of a `VcDump`, the checker's input). `validate()` bounds-checks every id;
 `element(array, index)` looks one up.
 
 ### Text format (`text.rs`, `.vexpr`)
 
 A producer-neutral exchange format: `write_text`/`to_text` and
-`read_text`. Header `volta-expr 2`, then one node per line numbered densely
+`read_text`. Header `revolta-expr 2`, then one node per line numbered densely
 from `n0`, children before parents (sharing preserved, so size is linear in
 the DAG), then `out "array" index nK` lines in ascending index order;
 `#` comments and blank lines allowed.
 
 ```
-volta-expr 2
+revolta-expr 2
 n0 = elem "in" 0
 n1 = elem "in" 1
 n2 = add n0 n1
@@ -267,9 +267,9 @@ quantified; two inputs with one Lean name are an error), comparisons are
 `let`-bound. Bitwise ops, `rem`, infinities, symbolic reads and undefined values are
 errors (`LeanError`).
 
-## Crate: volta_spec
+## Crate: revolta_spec
 
-**Path**: `crates/volta_spec/`
+**Path**: `crates/revolta_spec/`
 
 The textual `.spec` language and the mathematical form it denotes:
 `parse_spec` (`lex.rs`, `parse.rs`) produces a `ParsedSpec` (`ast.rs`) with
@@ -278,7 +278,7 @@ named dims; `instantiate` gives the dims values; `spec.rs` holds the result.
 Mathematical specs: an output array as a formula over other arrays
 (`OutputSpec`, `SpecExpr`, `Shape`, `SpecEnv`), unfolded by `unfold` into a
 `FullOutputs` with the full arena's constructors (callers `lower()` it), so a kernel checks
-against a spec exactly like against a second kernel (`volta verify`).
+against a spec exactly like against a second kernel (`revolta verify`).
 `extract_expressions_from_spec(source, dims)` runs parse, instantiate and unfold
 in one call (every element; `ExtractError` names the failed stage). A `sum`/`max`
 range is `start..end` over `IndexExpr`s of dims and enclosing variables
@@ -291,13 +291,13 @@ index array (`ast::Elements::Indices`): integers the caller gives, row-major
 `data[p, index[0, i]]`); one read as a value is `SpecError::IndexArrayAsValue`, a
 subscript reading another array `NotAnIndexArray`.
 
-## Crate: volta_graph
+## Crate: revolta_graph
 
-**Path**: `crates/volta_graph/`
+**Path**: `crates/revolta_graph/`
 
 The typed operation/event graph of one candidate execution, recorded by the
 analysis and consumed by the graph checks; depends only on
-`volta_expr` (stored values are `ExprId`s of the analysis's arena). The
+`revolta_expr` (stored values are `ExprId`s of the analysis's arena). The
 crate-level docs in `lib.rs` are the contract.
 
 - Events (`EventId` = trace position) with an `ExecContext`: `Thread(t)`
@@ -348,24 +348,24 @@ crate-level docs in `lib.rs` are the contract.
   `NkiInstructionReadsBeforeWrites`, `NkiCompilerAllocation`).
 - `EventGraph::validate` checks the representation invariants (every typed
   edge runs forward in trace order, so the relation is acyclic);
-  `EventGraph::dump` is the deterministic `volta-graph 1` text form
-  (`volta analyze --dump-graph FILE`).
+  `EventGraph::dump` is the deterministic `revolta-graph 1` text form
+  (`revolta analyze --dump-graph FILE`).
 
-## Crate: volta_ptx_analysis
+## Crate: revolta_ptx_analysis
 
-**Path**: `crates/frontend/volta_ptx_analysis/`
+**Path**: `crates/frontend/revolta_ptx_analysis/`
 
 Every module but `frontend` is private: `lib.rs` re-exports the whole API (`analyze`,
 `AnalysisResult`, `AnalysisParts`, `AnalysisError`, `lower_entries`, `write_op_counts`, the
 `AnalysisConfig` types, `EvalError`, `ClcMisuse`, `OutputsUnavailable`,
 `Stats`, `ThreadId`, `LowerError`), so rustc flags any code it does not
-reach. Other crates import from the root (`volta_ptx_analysis::AnalysisConfig`).
+reach. Other crates import from the root (`revolta_ptx_analysis::AnalysisConfig`).
 
 ### Frontend (`frontend/`)
 
-The one public module (`volta_ptx_analysis::frontend::{parse, ast, ...}`): PTX
-text to a typed AST. It imports nothing else of the crate, nor `volta_expr`
-or `volta_graph`.
+The one public module (`revolta_ptx_analysis::frontend::{parse, ast, ...}`): PTX
+text to a typed AST. It imports nothing else of the crate, nor `revolta_expr`
+or `revolta_graph`.
 
 #### Lexer (`lex.rs`)
 
@@ -399,7 +399,7 @@ to its subsystem:
 
 - `InstrId` (`ir/mod.rs`), `ThreadId` (`eval/mod.rs`), `ParamId` and
   `RegId` = `RegClass` + `RegIndex` (`ir/symbols.rs`; class: Pred,
-  Bits8/16/32/64/128); the expression ids live in `volta_expr`
+  Bits8/16/32/64/128); the expression ids live in `revolta_expr`
 - `ir/types.rs` holds `ScalarTypeExt` (width/kind helpers over the AST's
   `ScalarType`), not IDs
 
@@ -436,7 +436,7 @@ instruction family, each file depending only on `context` and `error`:
 - `lower/scopes.rs` renames each `.reg` declared in a nested `{}` block whose name another declaration already uses (`name#k`), with its uses in the block, before declarations are collected: PTX block scoping over the flat register table
 - Three-input `min.f32`/`max.f32` (sm_100) lower to two `BinOp`s; a TMA store may carry `.L2::cache_hint` (its policy operand changes no data)
 - `barrier.cluster.arrive{.release|.relaxed}`/`wait{.acquire}` (PTX ISA 9.7.13.3) are the one-CTA cluster's barrier (`eval/cluster_barrier.rs`, `Status::AtClusterBarrier`): a wait blocks until every non-exited thread arrived in the phase of the thread's own arrival; a double arrive or an arrive-less wait is `EvalError::ClusterBarrierMisuse`. A `.relaxed` arrival orders no memory; a release fence before it (`LoweredInstr::Fence { release }`, `membar`) releases what precedes the fence through a `FenceRelease` (`fence.mbarrier_init` only when everything earlier in the thread is an `mbarrier.init` or an execution-only collective)
-- `griddepcontrol.wait`/`launch_dependents` (PDL) lower to `Nop`s and set `LoweredProgram::grid_dependency`, which adds `Assumption::PrerequisiteGridsComplete` to the run's provenance: Volta runs one grid, as if its prerequisite grids had completed before launch
+- `griddepcontrol.wait`/`launch_dependents` (PDL) lower to `Nop`s and set `LoweredProgram::grid_dependency`, which adds `Assumption::PrerequisiteGridsComplete` to the run's provenance: Revolta runs one grid, as if its prerequisite grids had completed before launch
 - `mbarrier.arrive`/`expect_tx`/`complete_tx` accept `.shared::cluster`: every cluster holds one CTA, so the address (from `mapa` to rank 0) names this CTA's own object, as for TMA destinations
 - `wgmma` is unsupported for now: every form (`mma_async{.sp}`, `fence`, `commit_group`, `wait_group`) is a lowering error, though the frontend still parses it
 - `define_instr_kinds!` generates the profiling table from one variant
@@ -458,8 +458,8 @@ bound one CTA meets; a `.reqnctapercluster` of several CTAs is a lowering error.
 The interpreter from the paper (per-thread round-robin symbolic execution):
 
 - `eval/interp.rs` - `Interpreter`: its state, `new`/`run`/`finish`, single-instruction evaluation into the arena (`step`), operand/register and memory access, structured-CTA concreteness checks
-- `eval/schedule.rs` - the scheduler: run a ready thread until it blocks or exits, then fire a complete group (warp rendezvous, mbarrier phase, named barrier per the paper's Sync rule); when nothing can fire, `Interpreter::run` ends `Stuck` (deadlock). A named barrier id's first arrival pins its count for the whole run (register ids included); a later arrival naming another count aborts it with `EvalError::BarrierMismatch`, so the result is inconclusive. A warp executes an `.aligned` barrier (every `bar.*`, and `barrier.*.aligned`) as one collective: its lanes arriving at two such instructions wait at two barriers, so the generation cannot fire (a deadlock); different warps may arrive from their own instructions, and an unaligned `barrier.*` from any. Every sync (CTA barrier and warp group alike) deliberately uses the paper's Sync' rule for *firing*: exited threads count as arrived; tensor-core ops are the one deliberate exception (it would fire with returned threads, but the ISA makes exited-lane tensor ops whole-op UB, so Volta rejects them loudly instead). The interpreter runs one candidate schedule and performs **no** data-race or async-hazard checking (the former χ detector, `eval/race.rs`, was removed; graph-based verification replaces it)
-- `eval/arithm.rs` - arithmetic evaluation as a second `impl Interpreter`: binary/unary ops, comparisons (a `setp.{eq,ne}.b` of a float operation against a constant compares values, the constant read as a float of its width: nvcc's `x == -INFINITY` as `bits == 0xFF800000`; `and.b32 x, 0x7fffffff` of one is `|x|`, libdevice's exponent-field, mantissa and sign-transfer bit tricks, and `setp.lt.u32` of a float's bits, through `volta_expr::arithmetic::reading`'s `compare`, `sign` and `float_fields`, shared with AMD; `selp` reads a clamp as `max`/`min` through `reading::select`; `lop3` through `reading::lut`, `.relu`/`.sat` through `reading::clamp`, `cvt.rzi` and its kin through `reading::convert`, and every concrete bit pattern at a float type through `reading::encoding` via `eval/float_bits.rs`), `cvt`, the `ex2`/`lg2` base-conversion folds, the packed-pair/quad bitwise ops (`and`/`or`/shifts lane-wise on 64-bit pairs of 32-bit lanes and 32-bit pairs of 16-bit lanes: cub's `and.b32 %r, %pair, 65535`; `cvt.u16.u32` of a 16-bit pair keeps its low half, and `cvt.u32.u16` of a symbolic half zero-extends it to the pair `(half, 0)`, so `shl 16; or` packs two halves into one stored word; `prmt` reads such a pair with a zero high half as the scalar it holds, Triton's `cvt.u32.u16` of a loaded byte before `prmt 0x3340`) and `shf`, and integer/width canonicalization of operands and of values crossing a register or memory width
+- `eval/schedule.rs` - the scheduler: run a ready thread until it blocks or exits, then fire a complete group (warp rendezvous, mbarrier phase, named barrier per the paper's Sync rule); when nothing can fire, `Interpreter::run` ends `Stuck` (deadlock). A named barrier id's first arrival pins its count for the whole run (register ids included); a later arrival naming another count aborts it with `EvalError::BarrierMismatch`, so the result is inconclusive. A warp executes an `.aligned` barrier (every `bar.*`, and `barrier.*.aligned`) as one collective: its lanes arriving at two such instructions wait at two barriers, so the generation cannot fire (a deadlock); different warps may arrive from their own instructions, and an unaligned `barrier.*` from any. Every sync (CTA barrier and warp group alike) deliberately uses the paper's Sync' rule for *firing*: exited threads count as arrived; tensor-core ops are the one deliberate exception (it would fire with returned threads, but the ISA makes exited-lane tensor ops whole-op UB, so Revolta rejects them loudly instead). The interpreter runs one candidate schedule and performs **no** data-race or async-hazard checking (the former χ detector, `eval/race.rs`, was removed; graph-based verification replaces it)
+- `eval/arithm.rs` - arithmetic evaluation as a second `impl Interpreter`: binary/unary ops, comparisons (a `setp.{eq,ne}.b` of a float operation against a constant compares values, the constant read as a float of its width: nvcc's `x == -INFINITY` as `bits == 0xFF800000`; `and.b32 x, 0x7fffffff` of one is `|x|`, libdevice's exponent-field, mantissa and sign-transfer bit tricks, and `setp.lt.u32` of a float's bits, through `revolta_expr::arithmetic::reading`'s `compare`, `sign` and `float_fields`, shared with AMD; `selp` reads a clamp as `max`/`min` through `reading::select`; `lop3` through `reading::lut`, `.relu`/`.sat` through `reading::clamp`, `cvt.rzi` and its kin through `reading::convert`, and every concrete bit pattern at a float type through `reading::encoding` via `eval/float_bits.rs`), `cvt`, the `ex2`/`lg2` base-conversion folds, the packed-pair/quad bitwise ops (`and`/`or`/shifts lane-wise on 64-bit pairs of 32-bit lanes and 32-bit pairs of 16-bit lanes: cub's `and.b32 %r, %pair, 65535`; `cvt.u16.u32` of a 16-bit pair keeps its low half, and `cvt.u32.u16` of a symbolic half zero-extends it to the pair `(half, 0)`, so `shl 16; or` packs two halves into one stored word; `prmt` reads such a pair with a zero high half as the scalar it holds, Triton's `cvt.u32.u16` of a loaded byte before `prmt 0x3340`) and `shf`, and integer/width canonicalization of operands and of values crossing a register or memory width
 - `eval/cp_async.rs` - non-bulk `cp.async`: the pending copy and its landing at a completion point
 - `eval/tcgen05.rs` - `tcgen05.mma` evaluation over the descriptors `eval/tcgen05_mma.rs` decodes, and `tcgen05.cp` (`.128x256b`, `.128x128b`, `.32x128b.warpx4`; one row per lane, the source read as an MMA operand's K-major bytes), an async op (`AsyncOpKind::Tcgen05Cp`) tracked by commits like an MMA, which a later MMA of its issuer reads without sync (`PipelineRule::CopyThenMma`)
 - `eval/tensormap_replace.rs` - `tensormap.replace` evaluation (fields kept in `eval/tensor_map_table.rs`); the graph records each replace as a write of the whole opaque 128-byte object; `fence.proxy.tensormap::generic.release`/`.acquire [map]` and `tensormap.cp_fenceproxy`'s trailing release are graph fences
@@ -492,7 +492,7 @@ racing another thread's use of the object keeps its witness.
 
 - `config.rs` - `AnalysisConfig`: launch dims, the analyzed block `cta` (default (0, 0, 0); `%ctaid`/`%clusterid` read it, and a nonzero one records `Assumption::SingleWorkgroupAnalyzed`), positional `ParamValue`s (int/float/symbolic-float/array-pointer), `ArrayDef`s (`Input`/`Output`/`InputOutput`/`IndexInput`), module-global values, dynamic shared size
 - `config.rs`'s `float_arrays` records each float-`dtype` array's element type (from the launch file): a concrete bit pattern stored to such an output reads back as that float (TensorRT-LLM's `0xff800000` masked logit)
-- `launch_file.rs` - `LaunchFile::from_json`: the JSON launch file (`volta analyze --config FILE`) to the kernel it names + a validated `AnalysisConfig`; an optional `cluster` must be 1x1x1 (the PTX of a cluster launch need not declare it); arrays by `dtype`/`shape`, auto-laid out on 64 KiB boundaries unless given a `base`; params `{"int"|"float"|"sym"|"ptr": ...}` with an optional reader-only `name`; unknown keys are errors
+- `launch_file.rs` - `LaunchFile::from_json`: the JSON launch file (`revolta analyze --config FILE`) to the kernel it names + a validated `AnalysisConfig`; an optional `cluster` must be 1x1x1 (the PTX of a cluster launch need not declare it); arrays by `dtype`/`shape`, auto-laid out on 64 KiB boundaries unless given a `base`; params `{"int"|"float"|"sym"|"ptr": ...}` with an optional reader-only `name`; unknown keys are errors
 - No behavior depends on the module's `.target` directive (recorded in the
   graph's `Provenance` only): every kernel is analyzed and checked as on
   Blackwell, so the proxy-order check always runs
@@ -506,25 +506,25 @@ racing another thread's use of the object keeps its witness.
 - `eval/record.rs` records the graph at the interpreter's effect and sync
   points (`AccessOrigin` tags async effects); its `Recording` bookkeeping is
   never read by execution.
-- `write_op_counts(out, label, counts)` - the profile-table formatter `volta`
+- `write_op_counts(out, label, counts)` - the profile-table formatter `revolta`
   prints
 
-### Logging (`volta_common::logging`)
+### Logging (`revolta_common::logging`)
 
-Gated by the `logging` feature (`volta_ptx_analysis`, `volta_equivalence`,
-`volta_graph_check` and `volta_pipeline`, each turning on `volta_common/logging`,
-all passed through by `volta_cli`); without it the macros log nothing. Wired at the decision points:
+Gated by the `logging` feature (`revolta_ptx_analysis`, `revolta_equivalence`,
+`revolta_graph_check` and `revolta_pipeline`, each turning on `revolta_common/logging`,
+all passed through by `revolta_cli`); without it the macros log nothing. Wired at the decision points:
 barrier/warp-group fires (trace), deadlock (warn), launch config and
-completion stats (info) in `volta_ptx_analysis`; VC session recycles (info) and
-fraction-equality escalation (debug) in `volta_equivalence`; the stages at
+completion stats (info) in `revolta_ptx_analysis`; VC session recycles (info) and
+fraction-equality escalation (debug) in `revolta_equivalence`; the stages at
 info, tagged `[analysis]`/`[graph]`/`[equivalence]`: graph extraction and
-the equivalence branch in `volta_pipeline`, each of the ten checks (start,
-verdict, duration) in `check_graph`. `cargo run -p volta_cli
+the equivalence branch in `revolta_pipeline`, each of the ten checks (start,
+verdict, duration) in `check_graph`. `cargo run -p revolta_cli
 --features logging -- --log-level info analyze ...` narrates a run.
 
-## Crate: volta_amd_analysis
+## Crate: revolta_amd_analysis
 
-**Path**: `crates/frontend/volta_amd_analysis/`
+**Path**: `crates/frontend/revolta_amd_analysis/`
 
 AMD kernel analysis. The module layout separates assembly syntax (`frontend`),
 lowering (`lower`), the instruction representation (`ir`), and symbolic execution (`eval`).
@@ -537,7 +537,7 @@ physical register identities, explicit waits, and launch metadata. Unsupported
 targets, instructions, or operand forms produce `LowerError`.
 The target directive requires exactly one quoted string, rejecting unbalanced
 or extra quotes and extra string arguments.
-`WaveRegisters` stores one wave's register values as `volta_expr` expressions.
+`WaveRegisters` stores one wave's register values as `revolta_expr` expressions.
 The internal `initialize_waves` maps a supported descriptor and `WorkgroupLaunch` inputs
 to initial registers, including the selected workgroup's concrete X/Y/Z IDs. Grid dimensions
 must be nonzero and contain that ID. It accepts full waves in 1D, 2D, and 3D workgroups, matching
@@ -566,7 +566,7 @@ sign-mask tricks on symbolic values are rejected; floating-point arithmetic and 
 including lane exchanges, remain supported. A select between two different constant words
 under a symbolic condition is rejected (`AmbiguousSelect`).
 Negated select sources use floating-point semantics, so they are not ambiguous.
-A select on real arms goes through `volta_expr::arithmetic::reading::select` (a clamp as
+A select on real arms goes through `revolta_expr::arithmetic::reading::select` (a clamp as
 `max`/`min`, LLVM's `expf` range guard, OCML's scaled roots) and `v_frexp_*`/`v_ldexp_f32`
 through `reading::exponent`, the readings the PTX frontend shares; so do a word read as an f32 or
 as bf16 halves and the fp8 packing (`reading::encoding`), `v_bitop3` (`reading::lut`),
@@ -599,10 +599,10 @@ full EXEC) and buffer loads to LDS (`lds`, at `M0[17:0] + 4 * words * lane`, rec
 `AsyncOpKind::LdsLoad` and completed by `s_waitcnt vmcnt`) are modeled; buffer addresses take an
 SGPR scalar offset. FlyDSL's gfx950 flash attention (`amd/flydsl/` of `revolta_tests`, the external
 kernel suites, compiled in Docker) is checked by that repository's `amd/verify.py`.
-Kernel tests in `volta_pipeline/tests/amd/accepted_tests.rs` run each assembly fixture
-`volta_pipeline/tests/amd/success/<name>.s` through `analyze` (`common::amd::check_run`)
+Kernel tests in `revolta_pipeline/tests/amd/accepted_tests.rs` run each assembly fixture
+`revolta_pipeline/tests/amd/success/<name>.s` through `analyze` (`common::amd::check_run`)
 and, once its graph concludes `Verified`, compare its symbolic outputs with `<name>.out`
-beside it (`VOLTA_BLESS=1` rewrites it).
+beside it (`REVOLTA_BLESS=1` rewrites it).
 The `scalar_ops` fixture checks signed arithmetic, 64-bit comparisons and uniform loop branches.
 The `vector_int_ops` fixture checks multiplication, bit counts, 64-bit and packed moves,
 and signed 64-bit comparisons against a literal bound. `compare64_ops` checks every 64-bit integer comparison
@@ -620,7 +620,7 @@ workgroups differ in EXEC, and `amd/graph_tests.rs` counts its active lanes' LDS
 Rejection tests (`amd/rejected_tests.rs`, over `amd/execution_error/` and the failing
 kernels of mixed `success/` files) assert the specific lowering or execution error instead
 of comparing outputs.
-`volta_pipeline/tests/amd/lean_tests.rs` writes the sigmoid fixture's outputs against
+`revolta_pipeline/tests/amd/lean_tests.rs` writes the sigmoid fixture's outputs against
 `amd/success/sigmoid.spec` as the Lean challenge
 `target/lean/sigmoid.lean` (`just extract-lean`): within `1/1000`, since the
 kernel's large-input branch rescales by f32(e^-64), and over the reals the exact equality
@@ -631,9 +631,9 @@ See the crate README for ISA references, test commands, and fixture regeneration
 including the pinned CK Tile forward-attention instance in `ck_fmha.hip` and RMSNorm instance
 in `ck_rmsnorm2d.hip`, and CK's fp32 average-pooling instance in `ck_avgpool2d.hip`.
 
-## Crate: volta_trainium_analysis
+## Crate: revolta_trainium_analysis
 
-**Path**: `crates/frontend/volta_trainium_analysis/`
+**Path**: `crates/frontend/revolta_trainium_analysis/`
 
 AWS Trainium kernel analysis. Its input is an NKI kernel (a `@nki.jit` Python
 function over `nki.language`/`nki.isa`); the stages mirror the other analyses:
@@ -737,18 +737,18 @@ trace: every `nisa.<opcode>` call is recorded, tensors are named after their ass
 targets (the returned one after the kernel's variable holding it), NKI loops and `no_reorder` blocks are recorded in each `Origin` (plain Python loops
 are not, which `in_different_affine_iterations` does not need), and a failure is a
 `KernelFailure` (`Unsupported`, `Kernel`, `Assertion`, `Python`) at its kernel line. Its
-interpreter is `$VOLTA_PYTHON` (else `python3`), which needs numpy (`just python-env`,
-`target/volta-python`). The stand-in gives tensors NKI's view methods (`slice`, `select`,
+interpreter is `$REVOLTA_PYTHON` (else `python3`), which needs numpy (`just python-env`,
+`target/revolta-python`). The stand-in gives tensors NKI's view methods (`slice`, `select`,
 `reshape`, `reshape_dim`, `permute`, ...: offset and `[step, count]` pairs over the base's
 row-major layout, emitted as `ast::Operand::Pattern`), instructions their documented
 positional order, `nisa.get_nc_version()` the call's `KernelCall::nc_version` (`NcVersion`,
 `Gen3` by default), a gridless launch (`program_ndim()` 0), `nl.tile_size.psum_fmax` (512)
 and `total_available_sbuf_size`, and `nki.isa.constants`/`nki.language.opcode`/`nki.dtype`/
 `nki.collectives`; `Tracer::stubbing` replaces uninstalled host-only modules (torch, vllm)
-with inert stubs. `volta_pipeline`'s `common::trainium` `parse_kernel*` wrappers
+with inert stubs. `revolta_pipeline`'s `common::trainium` `parse_kernel*` wrappers
 trace every kernel the accepted, graph and equivalence suites parse and require it to
 match the parsed kernel up to declared tensors' names and Python loops. They trace with
-`common::trainium::tracer`: `$VOLTA_PYTHON`, else `target/volta-python` when it exists (so
+`common::trainium::tracer`: `$REVOLTA_PYTHON`, else `target/revolta-python` when it exists (so
 plain `cargo test` works after `just python-env`), else `python3`, failing at once, naming
 `just python-env`, if it cannot import numpy.
 
@@ -784,7 +784,7 @@ is a parse error. An
 anywhere (`Flow`), and `with nl.no_reorder():` runs its body, the instructions
 being in program order anyway.
 `asserted_shapes(source, name)` reads a kernel's literal `assert p.shape ==
-(...)`s as its shapes, for `volta_pipeline`'s NKI frontend, which has no caller.
+(...)`s as its shapes, for `revolta_pipeline`'s NKI frontend, which has no caller.
 
 Modules are read whole but functions lazily: the lexer tokenizes all of Python
 (strings, every bracket, `\` continuations), making what the subset lacks an
@@ -926,7 +926,7 @@ applying any, so overlapping regions of one tile read old values. Region start
 restrictions of the hardware (partition offsets) are not checked. v3 to v8a and v10
 parse, lower and run unmodified at `[128, 512]`.
 
-The fixtures live in `volta_pipeline/tests/trainium/` (paths below are relative to it):
+The fixtures live in `revolta_pipeline/tests/trainium/` (paths below are relative to it):
 `success/` for the kernels `trainium/accepted_tests.rs` runs, `check_failure/` for the race
 fixtures `trainium/graph_tests.rs` rejects, `execution_error/` for the `*_errors.py` kernels
 `trainium/rejected_tests.rs` expects to fail.
@@ -946,7 +946,7 @@ unpacking, an alias, chained and `<=`/`>=` asserts, `nl.tile_size.pmax`) and add
 each fixture's call shapes. `success/softmax.py` is `softmax_isa`'s body
 inline over a 2 x 3 tile, checked against `softmax.spec`. `success/matmul.spec` and `gemm_relu.spec` state those
 kernels' math over their own array names (`a_t` being A transposed);
-`volta_pipeline`'s `trainium/equivalence_tests.rs` checks the kernels against them,
+`revolta_pipeline`'s `trainium/equivalence_tests.rs` checks the kernels against them,
 and `softmax` against the softmax of `-x` (a reversed `subtract`) as a negative test.
 `success/attention.spec` is the NKI attention samples' reference, their
 `numpy_attention` in their layout (`q`, `k`, `v` as `[D, N]`, `kernel_out` as `[N, D]`).
@@ -974,7 +974,7 @@ through integer and partial subscripts, 3-D tiles and 3-D/4-D HBM tensors, as v3
 stage theirs (again `softmax.expected` and `matmul.expected`).
 `success/fused_softmax.py` is softmax as v8 fuses it, over two column chunks:
 `tensor_scalar_reduce` maxima, `tensor_reduce` with `negate=True`, and `activation`
-with a `bias` and a `reset_reduce` sum (a hand-written `.expected`; `volta_pipeline`
+with a `bias` and a `reset_reduce` sum (a hand-written `.expected`; `revolta_pipeline`
 proves it equal to `softmax.spec`).
 `success/pipelined_scale.py` doubles a tensor as v10 schedules its work: an
 allocator class sizing tiles from the call's `bfloat16` dtype, a buffers object, and
@@ -1029,19 +1029,19 @@ computed from `a[p, idx[i]]`); `indirect_errors.py`'s kernels must fail, one per
 `helpers.py`'s `row_sums` twice (`common::trainium::check_importing`); both modules hold
 unreached code (a conditional expression, a dict, f-strings) that is never parsed.
 
-## Crate: volta_graph_check
+## Crate: revolta_graph_check
 
-**Path**: `crates/volta_graph_check/`
+**Path**: `crates/revolta_graph_check/`
 
-The seven checks of the Volta v2 design's data-race freedom check (§1.3 of the
+The seven checks of the Revolta v2 design's data-race freedom check (§1.3 of the
 design document), then three beyond it (allocation order and allocation permit,
 PTX ISA rules, and mbarrier release order), one
 module each, each callable on an `EventGraph` in
 isolation with explicitly passed certificates, each with its algorithm and
 contract (PASS/FAIL/UNKNOWN meaning) in its module docs. Every check returns
 `PropertyResult<E, V> = Pass(evidence) | Fail(witnesses) | Unknown(unresolved)`;
-none turns an unsupported case into `Pass`. Depends only on `volta_graph` (and
-`volta_common`, for its logging macros).
+none turns an unsupported case into `Pass`. Depends only on `revolta_graph` (and
+`revolta_common`, for its logging macros).
 
 | #  | `Property`             | Algorithm   | Module                                |
 |----|------------------------|-------------|---------------------------------------|
@@ -1153,14 +1153,14 @@ none turns an unsupported case into `Pass`. Depends only on `volta_graph` (and
   consulted) / `Rejected { failed, deadlock }` / `Unknown`. A stuck trace is
   the trace generator's deadlock diagnostic, an aborted one is inconclusive.
 
-## Crate: volta_pipeline
+## Crate: revolta_pipeline
 
-**Path**: `crates/volta_pipeline/`
+**Path**: `crates/revolta_pipeline/`
 
 The integration point: `verify_kernel(module, kernel, config)` (analysis stage
 + the graph branch's ten checks),
 `stages::{FrontendTimes, SpecCheckTimes}` (each run's stage timings, on `KernelRun::times`
-and `Solution::Canonical`, printed by `volta solve` as its `stages:` line),
+and `Solution::Canonical`, printed by `revolta solve` as its `stages:` line),
 `check_equivalence` (the equivalence branch over symbolic outputs only; a
 claimed difference is a refutation only once the numeric oracle separates it,
 else `Unproven`), and `decide(equivalence, kernels) -> Decision { verdict,
@@ -1186,9 +1186,9 @@ outputs, with arguments built as CK's host code builds them (`ck_avgpool2d_param
 refutes the undivided sum and padding on the other side. A launch whose output is larger than
 its input must be rejected: CK's output buffer bound drops four of its nine stores, and
 `check_against_spec` reports those outputs as never written (`IndexSetMismatch`). The
-`volta solve` launch files `volta_pipeline/tests/amd/composable_kernel/ck_{avgpool2d,fmha,gemm}*.launch.json`
+`revolta solve` launch files `revolta_pipeline/tests/amd/composable_kernel/ck_{avgpool2d,fmha,gemm}*.launch.json`
 are snapshots of the argument builders' labelled parameters (`ck_avgpool2d_params`, `ck_fmha_params`, `ck_gemm_params`), rendered by
-`common::amd::Launch` (`VOLTA_BLESS=1` rewrites them).
+`common::amd::Launch` (`REVOLTA_BLESS=1` rewrites them).
 `trainium/equivalence_tests.rs` checks that an NKI kernel proved equal to its spec whose
 graph verifies is ACCEPT through `solve` and `decide`, citing `NkiReadAfterWriteOrder`,
 `NkiWriteAfterReadOrder` and `NkiHazardsByPlacedAddress`, and
@@ -1225,8 +1225,8 @@ its scan restarted each tile; the tensor_indirection tutorial's kernel, its offs
 call's `contents`, against `tensor_indirection.spec` (an index array) at its driver's
 128 x 64 x 32 for four offset vectors and at 16 x 8 x 16 and 48 x 20 x 48, refuted
 against one moved offset and the ungathered `data[:, i]`.
-nkilib's kernels (the bugs Volta found, their fixes, the kernels found correct) are checked
-in `revolta_tests`'s `trainium/` through the Python bindings' `volta.trace_nki`.
+nkilib's kernels (the bugs Revolta found, their fixes, the kernels found correct) are checked
+in `revolta_tests`'s `trainium/` through the Python bindings' `revolta.trace_nki`.
 AMD output checks require the same run's graph to conclude `Verified`: snapshots,
 equivalence comparisons, the Lean challenge, and the grid tests' individual workgroup runs.
 `amd/graph_tests.rs` checks LDS reuse and pending-read races, and requires the snapshot helper
@@ -1243,7 +1243,7 @@ iterations (the tiled matmul tutorials) verify under every policy, `tensor_tenso
 (mamba) unless the policy is `Reductions::Matmul`, while a read of a partial sum and the other
 `affine_range` fixtures race under every policy. A run that aborts
 gives a graph ending `Aborted` at the failing instruction, so its checks are inconclusive. A table test checks every NKI fixture and
-sample under all thirty-two policies against `trainium/ordering_policies.txt` (`VOLTA_BLESS=1`
+sample under all thirty-two policies against `trainium/ordering_policies.txt` (`REVOLTA_BLESS=1`
 rewrites it). `just trainium` runs its accepted, rejected
 and equivalence suites.
 
@@ -1259,7 +1259,7 @@ PTX kernels from `tests/ptx/` through `verify_kernel` (`common::check` /
 - `accepted_tests.rs` - race-free kernels: the graph check must conclude
   `Verified`, then the rendered
   symbolic outputs must match the kernel's `.out` file exactly
-  (`VOLTA_BLESS=1` rewrites them).
+  (`REVOLTA_BLESS=1` rewrites them).
 - one suite per check whose witnesses PTX kernels exercise, each asserting on
   that check's typed witness only: `mbarrier_epoch_tests.rs` (Algorithm 1 over
   mbarrier phases: the unseparated synchronization and operation),
@@ -1298,15 +1298,15 @@ Every suite reaches the analysis through `common` (`verify`, `analyze_only`,
 `check`, `run_kernel`), whose `parse` returns a `Ptx` (module + source text +
 test file name).
 
-## Crate: volta_equivalence
+## Crate: revolta_equivalence
 
-**Path**: `crates/backend/volta_equivalence/`
+**Path**: `crates/backend/revolta_equivalence/`
 
 `tests/specs/matmul_transposed.spec` stores B as `[N, K]` for `B[j, k]`, including rectangular operands.
 `attention_batch_head.spec` selects one batch/head from global BHSD inputs and returns its local output slice.
 
 Everything after VC extraction: takes two `SymbolicOutputs` and decides them
-element by element. Depends only on `volta_expr` (and `volta_common`, for its
+element by element. Depends only on `revolta_expr` (and `revolta_common`, for its
 logging macros), so it checks expressions
 from any producer - in memory, from a `.vcdump`, or from `.vexpr` text.
 
@@ -1347,7 +1347,7 @@ from any producer - in memory, from a `.vcdump`, or from `.vexpr` text.
 
 - `VcDump { reference, optimized }` (two `SymbolicOutputs`, wire-identical
   to the former `VcSnapshot`s) - serde-serializable arena + output footprint, the
-  payload of `volta compare --dump-vcs`/`--from-dump`; `validate()` checks
+  payload of `revolta compare --dump-vcs`/`--from-dump`; `validate()` checks
   every id (in bounds and children-before-parents) so a corrupt dump errors
   instead of panicking. The arena's serde impls are plain derives over
   `IdVec` via `id_collections`'s `serde` feature (wire-identical to `Vec`,
@@ -1357,7 +1357,7 @@ from any producer - in memory, from a `.vcdump`, or from `.vexpr` text.
   `write_vc_dump_to(&mut impl Write, ..)` / `read_vc_dump_bytes(&[u8])`
   (to hash the exact byte stream on write through a tee writer, or
   fingerprint raw file bytes before decoding).
-  `VOLTAVCD` magic
+  `REVOLTAVCD` magic
   + u16 major/minor header (a reader accepts its own major with minor <=
   its own), bincode fixint payload with decode allocations capped at
   payload size, `validate()` on load.
@@ -1385,55 +1385,55 @@ The paper's canonicalizer, in Rust:
   each, so one warm FlashAttention output row retains several GiB; small
   bounds trade re-canonicalization time for bounded memory.
 - `numeric.rs` - the f64 oracle: seeded random inputs, memoized DAG eval;
-  `verify_verdict` confirms EQUIV/DIFF claims (`volta compare
+  `verify_verdict` confirms EQUIV/DIFF claims (`revolta compare
   --verify-numeric`). Agreement at random points ⇒ equality almost surely
   for this fragment (the paper's own Schwartz-Zippel argument).
 
-## Crate: volta_lean
+## Crate: revolta_lean
 
-**Path**: `crates/backend/volta_lean/`
+**Path**: `crates/backend/revolta_lean/`
 
 Lean proofs of a `challenge.lean` (`extract_lean`'s module, taken as text, so the crate
-depends only on `volta_common`; `volta_py`'s `prove_lean` composes the two). Every module
+depends only on `revolta_common`; `revolta_py`'s `prove_lean` composes the two). Every module
 is private; `lib.rs` re-exports the API.
 
 - `Toolchain::of(project)` - `lean`, `leanchecker`, `LEAN_PATH` and library sources of a
-  Lake project with Mathlib built (`project`, else `$VOLTA_LEAN_PROJECT`), from `lake env`
-- `Workspace::open(directory, challenge, project)` compiles the challenge from Volta's
+  Lake project with Mathlib built (`project`, else `$REVOLTA_LEAN_PROJECT`), from `lake env`
+- `Workspace::open(directory, challenge, project)` compiles the challenge from Revolta's
   text into a private build directory (removed on drop); `check()` -> `LeanCheck`
   refuses imports beyond `challenge`/Mathlib and anything that runs code while compiling,
-  then needs every `VoltaProofs.<name>` to have type exactly `VoltaChallenge.<name>` with
+  then needs every `RevoltaProofs.<name>` to have type exactly `RevoltaChallenge.<name>` with
   only `propext`/`Classical.choice`/`Quot.sound` (the embedded `check_proof.lean`, run as
   `lean --run`) and `leanchecker` to replay it. `WorkspaceConfig` reopens a workspace in
   another process (the MCP server's).
 - `Tool::ALL` - the agent's only actions (`read_challenge`, `read_proof`, `write_proof`,
   the one write, with a `per_statement` template, `check_proof`, `search_library`);
   `serve`/`serve_stdio` serve them as a stdio JSON-RPC MCP server
-- `ClaudeCode` - a `claude -p` session with no built-in tools, only Volta's, started by
+- `ClaudeCode` - a `claude -p` session with no built-in tools, only Revolta's, started by
   the caller's `ToolServer` command (a Python extension cannot exec itself); it refuses a
   session whose tools are not exactly those, writes `transcript.jsonl` and logs `[lean]`
   lines. `find_claude` locates the binary.
 - `prove(challenge, directory, project, agent, server, observer)` -> `LeanProof`: the verdict
   is the final check's, never the agent's. Each step is a `Progress`, logged as `[lean] ...`
-  and handed to `observer` (`volta_py`'s `prove_lean(verbose=True)` prints them).
+  and handed to `observer` (`revolta_py`'s `prove_lean(verbose=True)` prints them).
   `check_lean_proof` runs the check alone.
 
-## Crate: volta_cli
+## Crate: revolta_cli
 
-**Path**: `crates/volta_cli/`
+**Path**: `crates/revolta_cli/`
 
 Commands:
 
-- `volta parse <file>` - Check syntax; `--lower` also lowers every kernel entry (`lower_entries`), one `LOWERED`/`UNSUPPORTED <kernel>: <error>` line each (exit 1 if any fails), which `revolta_tests`'s `ptx/extraction/survey.py` counts
-- `volta analyze <file> -k <kernel> -b 32,4 -g 1,2 --array name:base:width:len:kind --param ptr:name ...` - Run the analysis stage and the graph branch: print output expressions (+ a per-instruction-kind profile; `--no-profile` to skip), every graph check's verdict (with its algorithm), the trace's deadlock and the first failure; `GRAPH VERIFICATION: VERIFIED|REJECTED|UNKNOWN` (exit 0/1/2); `--emit-exprs FILE` writes the outputs as `.vexpr` text, `--dump-graph FILE` the event graph; `--config FILE` (any command taking launch flags) replaces the launch flags with a JSON launch file, whose `"kernel"` is the default `--kernel`
-- `volta compare <ref.ptx> <opt.ptx> --kernel1 .. --kernel2 .. --check-array out` - Two-kernel
+- `revolta parse <file>` - Check syntax; `--lower` also lowers every kernel entry (`lower_entries`), one `LOWERED`/`UNSUPPORTED <kernel>: <error>` line each (exit 1 if any fails), which `revolta_tests`'s `ptx/extraction/survey.py` counts
+- `revolta analyze <file> -k <kernel> -b 32,4 -g 1,2 --array name:base:width:len:kind --param ptr:name ...` - Run the analysis stage and the graph branch: print output expressions (+ a per-instruction-kind profile; `--no-profile` to skip), every graph check's verdict (with its algorithm), the trace's deadlock and the first failure; `GRAPH VERIFICATION: VERIFIED|REJECTED|UNKNOWN` (exit 0/1/2); `--emit-exprs FILE` writes the outputs as `.vexpr` text, `--dump-graph FILE` the event graph; `--config FILE` (any command taking launch flags) replaces the launch flags with a JSON launch file, whose `"kernel"` is the default `--kernel`
+- `revolta compare <ref.ptx> <opt.ptx> --kernel1 .. --kernel2 .. --check-array out` - Two-kernel
   equivalence check (launch flags shared with `analyze` via a flattened
   `LaunchArgs`; `--block2`/`--grid2` override the optimized kernel's dims).
   `--check-array NAME` (repeatable, required) names the output arrays to
   check - the explicit `paired_elements` list, checked against the
   declared config before execution and by `paired_elements` after.
   `--iterations N` (default 1), `--dump-vcs`/`--from-dump` (the
-  `volta_equivalence::vc_dump` format). `--exprs` reads FILE1/
+  `revolta_equivalence::vc_dump` format). `--exprs` reads FILE1/
   FILE2 as `.vexpr` files instead (e.g. from `analyze --emit-exprs`): no PTX,
   no symbolic execution. With kernel inputs both branches run and `decide`
   prints `VERDICT: ACCEPT|REJECT|UNKNOWN` with its evidence and assumptions
@@ -1441,10 +1441,10 @@ Commands:
   as its evidence states); expression inputs
   (`--exprs`, `--from-dump`) run the equivalence branch only and exit 0 only
   when every checked element is proved equivalent.
-- `volta verify <file> <spec>` - one kernel against a spec, through both
+- `revolta verify <file> <spec>` - one kernel against a spec, through both
   branches and `decide` (exit 0/1/2).
 
-Every run writes a `volta_common::run_log` file (`--log-dir`/
+Every run writes a `revolta_common::run_log` file (`--log-dir`/
 `--no-log-file`).
 
 ## Data Flow
@@ -1468,18 +1468,18 @@ Lowering (lower/) ──► LoweredProgram (resolved RegIds, InstrIds)
 Evaluator (eval/interp.rs) ──► Symbolic execution with N threads
     │                           (one candidate schedule, warp/tensor-core ops)
     ▼
-AnalysisResult ──► FullOutputs (volta_expr) + EventGraph (volta_graph) + statistics
+AnalysisResult ──► FullOutputs (revolta_expr) + EventGraph (revolta_graph) + statistics
     │                 (lowered to SymbolicOutputs before the equivalence branch)
     │                 (no verdict; outputs optionally via .vcdump or .vexpr files)
     ├──────────────────────────────┐
     ▼                              ▼
-volta_equivalence (canon/)     volta_graph_check (check_graph)
+revolta_equivalence (canon/)     revolta_graph_check (check_graph)
   per-element VC checking        the ten checks (Algorithms 1-7,
   (+ numeric.rs oracle)          allocation order and permit,
                                  mbarrier release order), in order
     └──────────────┬───────────────┘
                    ▼
-volta_pipeline::decide ──► ACCEPT / REJECT / UNKNOWN (+ evidence, assumptions)
+revolta_pipeline::decide ──► ACCEPT / REJECT / UNKNOWN (+ evidence, assumptions)
 ```
 
 ## Key Design Decisions
@@ -1494,7 +1494,7 @@ Memory addresses must be concrete (`u64`) for race detection. Thread indices are
 
 ### 3. Race Detection Is Not Part of the Evaluator
 
-The paper's χ-context detector (Section 4.2) used to run inside the interpreter. It was removed: the interpreter records a typed event graph of its one candidate schedule, and `volta_graph_check` verifies it downstream with the seven checks of the Volta v2 design and the allocation-order, allocation-permit and mbarrier release-order checks (memory conflicts through the typed `G_HB` projection, never untyped reachability). A kernel is VERIFIED when its trace completed and all ten checks pass on it; no further schedule argument is consulted.
+The paper's χ-context detector (Section 4.2) used to run inside the interpreter. It was removed: the interpreter records a typed event graph of its one candidate schedule, and `revolta_graph_check` verifies it downstream with the seven checks of the Revolta v2 design and the allocation-order, allocation-permit and mbarrier release-order checks (memory conflicts through the typed `G_HB` projection, never untyped reachability). A kernel is VERIFIED when its trace completed and all ten checks pass on it; no further schedule argument is consulted.
 
 ### 4. Round-Robin Scheduling
 
@@ -1529,7 +1529,7 @@ Global, shared, local, param memories are separate `Memory` instances, matching 
 ```sh
 just check # run linters
 just test  # run tests
-just python-env # make target/volta-python (numpy), the Python NKI kernels are traced with
+just python-env # make target/revolta-python (numpy), the Python NKI kernels are traced with
 just extract-lean # write the AMD sigmoid Lean challenge, target/lean/sigmoid.lean
 ```
 
