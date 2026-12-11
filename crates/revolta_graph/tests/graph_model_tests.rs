@@ -16,7 +16,6 @@ fn provenance(threads: u32, instructions: usize) -> Provenance {
         unit: ThreadUnit::CtaThread,
         grid_dim: (1, 1, 1),
         targets: vec!["Sm100a".to_string()],
-        assumptions: Vec::new(),
         instructions: vec![
             InstructionInfo {
                 kind: "test",

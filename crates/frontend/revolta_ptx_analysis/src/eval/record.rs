@@ -5,12 +5,11 @@
 use std::collections::HashMap;
 
 use revolta_graph::{
-    AccessMode, ArrivalOrdering, Assumption, AsyncOpId, AsyncOpKind,
-    BarrierArrivals as GraphArrivals, BarrierWait, BlockedOn, BlockedThread, BulkWaitScope,
-    CollectiveSide, ContributionKind, Delta, Effect, EventId, FenceKind, Footprint,
-    GenerationEvidence, GenerationId, GenerationKind, GroupWait, MbarrierState, MemberOrdering,
-    OperandRole, OrdinaryAccess, Parity, ProgramPoint, Proxy, Space, StoredValue, SyncObjectId,
-    SyncObjectKind, ThreadIx, Value as Property,
+    AccessMode, ArrivalOrdering, AsyncOpId, AsyncOpKind, BarrierArrivals as GraphArrivals,
+    BarrierWait, BlockedOn, BlockedThread, BulkWaitScope, CollectiveSide, ContributionKind, Delta,
+    Effect, EventId, FenceKind, Footprint, GenerationEvidence, GenerationId, GenerationKind,
+    GroupWait, MbarrierState, MemberOrdering, OperandRole, OrdinaryAccess, Parity, ProgramPoint,
+    Proxy, Space, StoredValue, SyncObjectId, SyncObjectKind, ThreadIx, Value as Property,
 };
 
 use crate::eval::declarations::{TCGEN05_ACCUMULATOR, TCGEN05_OPERAND, TCGEN05_PIPELINE};
@@ -283,7 +282,6 @@ impl Interpreter<'_> {
         let event = self.graph.ordinary_async_effect(op, tix(t), access);
         let columns = (col as u16, cols as u16);
         self.rules.tmem_access(&mut self.graph, event, columns);
-        self.graph.assume(Assumption::Tcgen05AfterThreadSyncFenced);
         match (self.graph.graph_so_far().async_op(op).kind, role) {
             (AsyncOpKind::Tcgen05Ld | AsyncOpKind::Tcgen05St, _) => {
                 let warp = i64::from(t.0 / WARP_SIZE);

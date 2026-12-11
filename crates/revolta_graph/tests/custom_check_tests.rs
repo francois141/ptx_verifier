@@ -29,7 +29,6 @@ fn write_then_async_read(fenced: bool) -> (EventGraph, RuleViolation) {
         unit: ThreadUnit::CtaThread,
         grid_dim: (1, 1, 1),
         targets: Vec::new(),
-        assumptions: Vec::new(),
         instructions: vec![InstructionInfo {
             kind: "test",
             span: None,

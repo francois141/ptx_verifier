@@ -10,7 +10,7 @@ The graph is a record of what happened in the one schedule the interpreter
 ran: which thread did what, which barrier generation each arrival joined,
 which async operation each wait observed. It asserts no happens-before
 relation. Each check decides for itself which edges order which events.
-`SingleWorkgroupAnalyzed` records the selected AMD workgroup ID; the graph does not cover
+An AMD graph is one workgroup's; it does not cover
 interactions with other workgroups, even when the launch grid contains more than one.
 
 ```
@@ -31,7 +31,7 @@ each other:
 
 ```rust
 pub struct EventGraph {
-    provenance:    Provenance,                       // launch, targets, assumptions, pc -> source span
+    provenance:    Provenance,                       // launch, targets, pc -> source span
     events:        IdVec<EventId, Event>,            // every event, in trace order
     accesses:      IdVec<AccessId, MemAccess>,       // memory effects (pointed to by Access events)
     values:        IdVec<ValueId, StoredValue>,      // values written by writes
@@ -162,11 +162,7 @@ or a thread's `cp.async.wait_group`.
 - `Terminal::Aborted { cause, reason, .. }`: the analysis stopped (an
   unsupported feature, or an execution error). The graph is partial but still
   valid.
-- `Provenance` records the kernel, launch dims, targets, the `Assumption`s the
-  analysis ran under (structured CTA, single CTA analyzed, Sync', eager async
-  data, prerequisite grids complete for a PDL kernel, one-shot mbarrier waits returning
-  false, the NKI ordering policy and the limits of the NKI model, ...) so verdicts can
-  cite them; a producer adds one its execution made with `GraphBuilder::assume`. Its
+- `Provenance` records the kernel, launch dims and targets. Its
   `ThreadUnit` says what a graph thread is: a CTA thread, an AMD wave of
   `lanes`, or one NKI instruction (`Instruction`, with `block_dim` the
   instruction count).
@@ -300,7 +296,7 @@ returns `Ok`; it returns every `GraphDefect` it found.
 ## Text dump (`dump.rs`)
 
 `EventGraph::dump()` / `write_dump()` print the `revolta-graph 1` format shown
-above: header and assumptions, then objects, generations (with contributions
+above: header, then objects, generations (with contributions
 and releases), async ops, events, and the terminal state, each in id order.
 Equal graphs dump to identical bytes, so diffs of dumps show trace changes.
 

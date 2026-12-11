@@ -337,17 +337,12 @@ crate-level docs in `lib.rs` are the contract.
 - `Terminal`: `Completed`, `Stuck` (each blocked thread's wait condition and
   state) or `Aborted` (partial graph; its `AbortCause` is `Unsupported` for
   behavior the producer does not model, else `Error`). `Provenance`: launch, targets,
-  `Assumption`s, per-instruction kind and source span. `SingleWorkgroupAnalyzed` records
-  the selected AMD workgroup's coordinates without claiming cross-workgroup verification.
+  per-instruction kind and source span.
   `ThreadUnit` says what a graph thread is: a CTA thread, an AMD wave, or one NKI
   instruction (`Instruction`, `block_dim` the instruction count), ordered after another
   by its `Dependency` object's one generation (`GraphBuilder::signal`, an `Arrival`
-  release completing it at once; each later instruction `resume`s from it), under the
-  ordering policy's `Assumption`s (`NkiReadAfterWriteOrder` and `NkiWriteAfterReadOrder`
-  always; `NkiWriteAfterWriteOrder`, `NkiHazardsByPlacedAddress`,
-  `NkiNoReorderInProgramOrder` and `NkiOutOfBandDmasOrdered` as the policy adds them) and four that bound what the check
-  covers, recorded under every policy (`SingleNkiInstance`, `NkiArgumentsDistinct`,
-  `NkiInstructionReadsBeforeWrites`, `NkiCompilerAllocation`).
+  release completing it at once; each later instruction `resume`s from it), wherever the
+  ordering policy orders the two.
 - `EventGraph::validate` checks the representation invariants (every typed
   edge runs forward in trace order, so the relation is acyclic);
   `EventGraph::dump` is the deterministic `revolta-graph 1` text form
@@ -429,7 +424,7 @@ instruction family, each file depending only on `context` and `error`:
 - `SymbolTable` - Register/param/label name → ID resolution; assigns addresses to shared/local/module-global variables
 - `SourceMap` - Maps each lowered instruction back to its source span
 - The nvcc callseq idiom for `call __symexpf` (the paper's symbolic-exp hook) collapses to `UnaryOp::Exp` at lowering time
-- The mbarrier retry loop `L: mbarrier.{try,test}_wait.parity p, [addr], ph; @!p bra L;` collapses to one blocking `MbarrierWaitParity` (`match_mbarrier_wait_loop`; the scheduler can block a thread, not spin it). A wait outside those windows is a one-shot test, `MbarrierWaitOnce` (CUTLASS's skip-wait, its result `selp`'d to choose a later blocking wait): it records the mbarrier effect and returns false, never acquiring (PTX ISA 9.7.13.15.16: the acquire pattern forms only on True), and adds `Assumption::OneShotMbarrierWaitNotComplete` to the run's provenance (`GraphBuilder::assume`); a thread repeating one on an unchanged phase 64 times is spinning, `EvalError::OneShotMbarrierWaitSpins`
+- The mbarrier retry loop `L: mbarrier.{try,test}_wait.parity p, [addr], ph; @!p bra L;` collapses to one blocking `MbarrierWaitParity` (`match_mbarrier_wait_loop`; the scheduler can block a thread, not spin it). A wait outside those windows is a one-shot test, `MbarrierWaitOnce` (CUTLASS's skip-wait, its result `selp`'d to choose a later blocking wait): it records the mbarrier effect and returns false, never acquiring (PTX ISA 9.7.13.15.16: the acquire pattern forms only on True); a thread repeating one on an unchanged phase 64 times is spinning, `EvalError::OneShotMbarrierWaitSpins`
 - An immediate `mbarrier.init`/`mbarrier.arrive` count outside `ir::MBARRIER_COUNT_RANGE` (`[1, 2^20 - 1]`) is a lowering error; a register one aborts the run (`EvalError::MbarrierCountOutOfRange`)
 - Every thread-issued mbarrier operation (`arrive`, `expect_tx`, `complete_tx`, the parity wait, `tcgen05.commit`, `cp.async.mbarrier.arrive`, a TMA's `[mbar]`) is an `OrderingKind::Mbarrier` effect on the object's 8 bytes: two commute, but each is a write for every ordinary effect. `mbarrier.inval` (`LoweredInstr::MbarrierInval`) ends the live object and is an ordinary 8-byte write, so the memory-conflict check requires every operation on the object, and its `init`, to happen before it and before any reuse of its bytes
 - `redux.sync.{add,min,max,and,or,xor}` (u32/s32/b32; f32 `min`/`max` with `.abs`/`.NaN`) is a warp collective like `vote.sync`, its result the operation over the members' values, symbolic or not
@@ -438,7 +433,7 @@ instruction family, each file depending only on `context` and `error`:
 - `lower/scopes.rs` renames each `.reg` declared in a nested `{}` block whose name another declaration already uses (`name#k`), with its uses in the block, before declarations are collected: PTX block scoping over the flat register table
 - Three-input `min.f32`/`max.f32` (sm_100) lower to two `BinOp`s; a TMA store may carry `.L2::cache_hint` (its policy operand changes no data)
 - `barrier.cluster.arrive{.release|.relaxed}`/`wait{.acquire}` (PTX ISA 9.7.13.3) are the one-CTA cluster's barrier (`eval/cluster_barrier.rs`, `Status::AtClusterBarrier`): a wait blocks until every non-exited thread arrived in the phase of the thread's own arrival; a double arrive or an arrive-less wait is `EvalError::ClusterBarrierMisuse`. A `.relaxed` arrival orders no memory; a release fence before it (`LoweredInstr::Fence { release }`, `membar`) releases what precedes the fence through a `FenceRelease` (`fence.mbarrier_init` only when everything earlier in the thread is an `mbarrier.init` or an execution-only collective)
-- `griddepcontrol.wait`/`launch_dependents` (PDL) lower to `Nop`s and set `LoweredProgram::grid_dependency`, which adds `Assumption::PrerequisiteGridsComplete` to the run's provenance: Revolta runs one grid, as if its prerequisite grids had completed before launch
+- `griddepcontrol.wait`/`launch_dependents` (PDL) lower to `Nop`s: Revolta runs one grid, as if its prerequisite grids had completed before launch
 - `mbarrier.arrive`/`expect_tx`/`complete_tx` accept `.shared::cluster`: every cluster holds one CTA, so the address (from `mapa` to rank 0) names this CTA's own object, as for TMA destinations
 - `wgmma` is unsupported for now: every form (`mma_async{.sp}`, `fence`, `commit_group`, `wait_group`) is a lowering error, though the frontend still parses it
 - `define_instr_kinds!` generates the profiling table from one variant
@@ -492,7 +487,7 @@ racing another thread's use of the object keeps its witness.
 
 ### Analysis stage (`analysis.rs`, `config.rs`)
 
-- `config.rs` - `AnalysisConfig`: launch dims, the analyzed block `cta` (default (0, 0, 0); `%ctaid`/`%clusterid` read it, and a nonzero one records `Assumption::SingleWorkgroupAnalyzed`), positional `ParamValue`s (int/float/symbolic-float/array-pointer), `ArrayDef`s (`Input`/`Output`/`InputOutput`/`IndexInput`), module-global values, dynamic shared size
+- `config.rs` - `AnalysisConfig`: launch dims, the analyzed block `cta` (default (0, 0, 0); `%ctaid`/`%clusterid` read it), positional `ParamValue`s (int/float/symbolic-float/array-pointer), `ArrayDef`s (`Input`/`Output`/`InputOutput`/`IndexInput`), module-global values, dynamic shared size
 - `config.rs`'s `float_arrays` records each float-`dtype` array's element type (from the launch file): a concrete bit pattern stored to such an output reads back as that float (TensorRT-LLM's `0xff800000` masked logit)
 - `launch_file.rs` - `LaunchFile::from_json`: the JSON launch file (`revolta analyze --config FILE`) to the kernel it names + a validated `AnalysisConfig`; an optional `cluster` must be 1x1x1 (the PTX of a cluster launch need not declare it); arrays by `dtype`/`shape`, auto-laid out on 64 KiB boundaries unless given a `base`; params `{"int"|"float"|"sym"|"ptr": ...}` with an optional reader-only `name`; unknown keys are errors
 - No behavior depends on the module's `.target` directive (recorded in the
@@ -853,30 +848,29 @@ thread per instruction, its `footprints` as accesses (an accumulation the policy
 `Global`, SBUF and PSUM in `Shared`), and
 a `Dependency` edge wherever the `OrderingPolicy` says the Neuron compiler orders two
 instructions. The docs say only that it synchronizes "based on data dependencies", so a
-policy is five choices, each recorded as an `Assumption`. Every policy orders read after
-write (`NkiReadAfterWriteOrder`: after the latest earlier writer of what it reads) and write
-after read (`NkiWriteAfterReadOrder`: after the readers of what it writes since its latest
+policy is five choices. Every policy orders read after
+write (after the latest earlier writer of what it reads) and write
+after read (after the readers of what it writes since its latest
 write), unless
 the two are in different iterations of one `affine_range`. There, as the `affine_range` docs
 exempt "associative reductions", `nc_matmul` accumulations commute instead
-(`NkiMatmulAccumulationsCommute`, every policy): each is a `Reduction(Add)`, a later access
+(every policy): each is a `Reduction(Add)`, a later access
 follows every reduction since the last ordinary write, and a read of a partial sum inside
-the loop still races (R8). `Reductions::MatmulAndAdd` (`NkiTensorTensorAddsCommute`)
+the loop still races (R8). `Reductions::MatmulAndAdd`
 extends this to `tensor_tensor` add accumulations; `Reductions::Matmul` does not.
-`OrderingPolicy::BASELINE`, the pipeline's, takes exactly the assumptions some AWS sample
-needs (the crate README's Assumptions section lists each with its evidence): it lets
-`tensor_tensor` adds commute (mamba) and tracks hazards by address (`PlacedTiles::ByAddress`, `NkiHazardsByPlacedAddress`:
+`OrderingPolicy::BASELINE`, the pipeline's, takes exactly the orders some AWS sample
+needs (the crate README's Ordering evidence section lists each with its evidence): it lets
+`tensor_tensor` adds commute (mamba) and tracks hazards by address (`PlacedTiles::ByAddress`:
 through the bytes `address=` tiles share, as the compiler must for its own reuse of on-chip
 memory across tensors, and as v10, AWS's direct-allocation sample, relies on) and orders
-nothing more. `WriteAfterWrite::Ordered` (`NkiWriteAfterWriteOrder`) also orders a write
-after the latest earlier writer; `PlacedTiles::ByTensor` tracks hazards per tensor only,
-recording no placement assumption; `NoReorder::ProgramOrder`
-(`NkiNoReorderInProgramOrder`) orders each `no_reorder` block's instructions in program
+nothing more. `WriteAfterWrite::Ordered` also orders a write
+after the latest earlier writer; `PlacedTiles::ByTensor` tracks hazards per tensor only;
+`NoReorder::ProgramOrder` orders each `no_reorder` block's instructions in program
 order, as the API page says it does, though the scheduling guide leaves open whether its
 edges are semaphores or scheduling hints; a block orders nothing against code outside it.
 `OutOfBandDmas::Unordered`, the baseline's, drops every dependency between two DMAs at least
 one of which has `dge_mode.none` (`ir::Descriptors::OutOfBand`), as nkilib's `gpsimd_topk`
-audit found the compiler leaves them unordered; `Ordered` records `NkiOutOfBandDmasOrdered`.
+audit found the compiler leaves them unordered.
 `OrderingPolicy::ALL` is the thirty-two combinations.
 `check_failure/` holds kernels that race under `BASELINE` (R0 `back_to_back_dmas` and its
 `sequential_overwrite` twin, ordered by write after write; R1 `affine_overwrite` and
@@ -1169,7 +1163,7 @@ and `Solution::Canonical`, printed by `revolta solve` as its `stages:` line),
 `check_equivalence` (the equivalence branch over symbolic outputs only; a
 claimed difference is a refutation only once the numeric oracle separates it,
 else `Unproven`), and `decide(equivalence, kernels) -> Decision { verdict,
-evidence, assumptions }`: ACCEPT needs every compared element proved equivalent
+evidence }`: ACCEPT needs every compared element proved equivalent
 (a sampled check compares a prefix of each array, and its evidence says how many
 elements) and every kernel `Verified` (a kernel whose interpreter records no graph,
 `GraphBranch::NotRecorded`, is at best UNKNOWN); any refutation, failed check or
@@ -1179,8 +1173,7 @@ deadlock is REJECT; anything else is UNKNOWN. Tests:
 against their formulas, softmax at several workgroup sizes; negative tests swap matmul inputs
 or change the softmax row width).
 `trainium/equivalence_tests.rs` checks that an NKI kernel proved equal to its spec whose
-graph verifies is ACCEPT through `solve` and `decide`, citing `NkiReadAfterWriteOrder`,
-`NkiWriteAfterReadOrder` and `NkiHazardsByPlacedAddress`, and
+graph verifies is ACCEPT through `solve` and `decide`, and
 that `check_failure/back_to_back_dmas.py` is rejected through the frontend; it checks the NKI `matmul`, 
 `gemm_relu` and `softmax` fixtures against the `.spec` files beside them, with `gemm_relu` 
 against the unclamped product and `softmax` against the softmax of `-x` as negative tests,
@@ -1428,7 +1421,7 @@ Commands:
   `revolta_equivalence::vc_dump` format). `--exprs` reads FILE1/
   FILE2 as `.vexpr` files instead (e.g. from `analyze --emit-exprs`): no PTX,
   no symbolic execution. With kernel inputs both branches run and `decide`
-  prints `VERDICT: ACCEPT|REJECT|UNKNOWN` with its evidence and assumptions
+  prints `VERDICT: ACCEPT|REJECT|UNKNOWN` with its evidence
   (exit 0/1/2; a sampled check's ACCEPT covers only the elements it compared,
   as its evidence states); expression inputs
   (`--exprs`, `--from-dump`) run the equivalence branch only and exit 0 only
@@ -1471,7 +1464,7 @@ revolta_equivalence (canon/)     revolta_graph::check (check_graph)
                                  mbarrier release order), in order
     └──────────────┬───────────────┘
                    ▼
-revolta_pipeline::decide ──► ACCEPT / REJECT / UNKNOWN (+ evidence, assumptions)
+revolta_pipeline::decide ──► ACCEPT / REJECT / UNKNOWN (+ evidence)
 ```
 
 ## Key Design Decisions

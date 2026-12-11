@@ -96,8 +96,8 @@ the `mbarrier.try_wait` retry loop becomes one blocking `MbarrierWaitParity`.
 Any other `try_wait`/`test_wait` is a one-shot test (`MbarrierWaitOnce`, CUTLASS's skip-wait):
 it returns false, a real outcome while the phase is incomplete and the least synchronized one
 (a false result acquires nothing, PTX ISA 9.7.13.15.16), so the thread synchronizes at its later
-blocking wait; the run records `Assumption::OneShotMbarrierWaitNotComplete`, and a thread
-repeating one on an unchanged phase is spinning (`EvalError::OneShotMbarrierWaitSpins`). Tests:
+blocking wait. Where the phase had completed the hardware returns true, so the run checks
+a more weakly ordered execution than it. A thread repeating one on an unchanged phase is spinning (`EvalError::OneShotMbarrierWaitSpins`). Tests:
 `mbarrier_skip_wait`, `mbarrier_skip_wait_access_before_blocking_wait` (a load before the
 blocking wait races), `mbarrier_one_shot_wait_spins`.
 Features Revolta does not model (`wgmma`, `activemask`, ...)
@@ -109,8 +109,8 @@ so the flat register table sees PTX's block scoping. Every cluster holds one CTA
 CTAs is a `LowerError`, and `.explicitcluster` (or `.reqnctapercluster`) makes the program's
 `ClusterLaunch` explicit, which `%is_explicit_cluster` reads. `lower_entries` lowers every
 kernel entry of a module without running it (`revolta parse --lower`).
-`griddepcontrol` lowers to `Nop`s and marks the program's `GridDependency`, so the run assumes
-its prerequisite grids completed (`Assumption::PrerequisiteGridsComplete`).
+`griddepcontrol` lowers to `Nop`s: Revolta runs one grid, as if its prerequisite grids had
+completed before launch.
 `barrier.cluster.arrive{.release|.relaxed}` and `barrier.cluster.wait{.acquire}` (PTX ISA
 9.7.13.3) are the one-CTA cluster's barrier (`eval/cluster_barrier.rs`): an arrive is
 non-blocking, a wait blocks until every non-exited thread arrived in the phase of the thread's
@@ -183,8 +183,8 @@ example.
 `AnalysisResult` always holds the arena, the graph, `Stats` and per-kind
 op counts. Symbolic outputs are present only if every thread exited and
 every output element read back. Otherwise `OutputsUnavailable` says why
-(`Aborted`, `Stuck`, `Extraction`). `Provenance` records the launch, target
-and the modeling `Assumption`s the run made.
+(`Aborted`, `Stuck`, `Extraction`). `Provenance` records the launch and
+target.
 
 ## Configuration (`config.rs`)
 

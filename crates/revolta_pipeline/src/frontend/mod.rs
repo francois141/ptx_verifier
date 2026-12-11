@@ -216,17 +216,13 @@ impl KernelRun {
     /// `decide` over `solution` and the run's graph branch; a run without a graph is at best
     /// UNKNOWN.
     pub fn decide(&self, solution: &Solution) -> Decision {
-        let (graph, assumptions) = match &self.graph {
-            GraphEvidence::Checked { graph, report } => (
-                GraphBranch::Checked(report),
-                graph.provenance().assumptions.as_slice(),
-            ),
-            GraphEvidence::NotRecorded => (GraphBranch::NotRecorded, &[][..]),
+        let graph = match &self.graph {
+            GraphEvidence::Checked { report, .. } => GraphBranch::Checked(report),
+            GraphEvidence::NotRecorded => GraphBranch::NotRecorded,
         };
         let kernels = [KernelEvidence {
             label: "kernel",
             graph,
-            assumptions,
         }];
         decide(&solution.verdict(), &kernels)
     }

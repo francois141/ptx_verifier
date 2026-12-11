@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use crate::common::trainium::{parse_kernel, parse_kernel_for_call, parse_kernel_with_modules};
 use revolta_equivalence::check::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
-use revolta_graph::Assumption;
 use revolta_graph::GraphConclusion;
 use revolta_pipeline::{
     EquivalenceVerdict, GraphEvidence, Isa, Solver, Solvers, Spec, Verdict, check_equivalence,
@@ -117,9 +116,8 @@ fn nki_matmul_matches_its_specification() {
     );
 }
 
-// Test that an NKI kernel proved equal to its spec is accepted once its event graph verifies,
-// relative to the baseline assumptions: the Neuron compiler orders read after write and write
-// after read, tracked by address, and nc_matmul and tensor_tensor add accumulations commute.
+// Test that an NKI kernel proved equal to its spec is accepted once its event graph verifies
+// under the baseline ordering policy.
 #[test]
 fn nki_kernel_equal_to_its_spec_and_race_free_is_accepted() {
     let parsed = revolta_spec::parse_spec(MATMUL_SPEC).unwrap();
@@ -147,20 +145,6 @@ fn nki_kernel_equal_to_its_spec_and_race_free_is_accepted() {
 
     let decision = run.decide(&solution);
     assert_eq!(decision.verdict, Verdict::Accept, "{:?}", decision.evidence);
-    for assumption in [
-        Assumption::NkiReadAfterWriteOrder,
-        Assumption::NkiWriteAfterReadOrder,
-        Assumption::NkiMatmulAccumulationsCommute,
-        Assumption::NkiTensorTensorAddsCommute,
-        Assumption::NkiHazardsByPlacedAddress,
-    ] {
-        assert!(decision.assumptions.contains(&assumption), "{assumption:?}");
-    }
-    assert!(
-        !decision
-            .assumptions
-            .contains(&Assumption::NkiWriteAfterWriteOrder)
-    );
 }
 
 // Test that an NKI kernel whose two DMAs write one tile with no read between them is rejected

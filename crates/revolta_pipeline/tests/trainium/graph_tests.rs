@@ -13,7 +13,7 @@ use std::fmt::Write;
 
 use crate::common::trainium::{parse_kernel, parse_kernel_for_call};
 use revolta_graph::ConflictKind::{self, ReadWrite, WriteRead, WriteWrite};
-use revolta_graph::{Assumption, EventGraph, EventId, ExecContext, Terminal, ThreadIx};
+use revolta_graph::{EventGraph, EventId, ExecContext, Terminal, ThreadIx};
 use revolta_graph::{GraphConclusion, GraphReport, check_graph};
 use revolta_trainium_analysis::frontend::parse::{Constant, KernelCall, TileSizes};
 use revolta_trainium_analysis::{
@@ -91,8 +91,7 @@ fn check_race_under(policy: OrderingPolicy, name: &str, rows: u64) -> (EventGrap
 }
 
 // Test that DMAs with out-of-band descriptors (dge_mode.none) race each other through a tile,
-// as AWS's gpsimd_topk audit found such DMAs unordered, unless the policy orders them
-// (recording NkiOutOfBandDmasOrdered): a load racing the copies out of its tile, and a store
+// as AWS's gpsimd_topk audit found such DMAs unordered, unless the policy orders them: a load racing the copies out of its tile, and a store
 // racing the next load into the tile it reads.
 #[test]
 fn nki_out_of_band_dmas_race_unless_the_policy_orders_them() {
@@ -122,13 +121,8 @@ fn nki_out_of_band_dmas_race_unless_the_policy_orders_them() {
         out_of_band_dmas: OutOfBandDmas::Ordered,
         ..OrderingPolicy::BASELINE
     };
-    let (graph, report) = check_under(ordered, name, &shapes);
+    let (_, report) = check_under(ordered, name, &shapes);
     assert_eq!(report.conclusion(), GraphConclusion::Verified);
-    assert!(
-        graph
-            .provenance()
-            .assumes(Assumption::NkiOutOfBandDmasOrdered)
-    );
 }
 
 // Test that kernels whose every reuse of a location is read or rewritten in order verify:
@@ -175,20 +169,6 @@ fn nki_kernels_rewriting_tiles_only_after_reading_them_are_verified() {
             "{name}: {:?}",
             conflicts(&graph, &report)
         );
-        assert_eq!(
-            graph.provenance().assumptions,
-            [
-                Assumption::SingleNkiInstance,
-                Assumption::NkiArgumentsDistinct,
-                Assumption::NkiInstructionReadsBeforeWrites,
-                Assumption::NkiCompilerAllocation,
-                Assumption::NkiReadAfterWriteOrder,
-                Assumption::NkiWriteAfterReadOrder,
-                Assumption::NkiMatmulAccumulationsCommute,
-                Assumption::NkiTensorTensorAddsCommute,
-                Assumption::NkiHazardsByPlacedAddress
-            ]
-        );
     }
 }
 
@@ -211,11 +191,6 @@ fn nki_writes_to_one_tile_without_a_read_between_them_race_unless_write_after_wr
             assert_eq!(conflicts(&graph, &report), races, "{name}");
         } else {
             assert_eq!(report.conclusion(), GraphConclusion::Verified, "{name}");
-            assert!(
-                graph
-                    .provenance()
-                    .assumes(Assumption::NkiWriteAfterWriteOrder)
-            );
         }
     }
 }
@@ -260,11 +235,6 @@ fn nki_accumulations_across_affine_range_iterations_commute_where_the_policy_exe
             "{policy:?}: {:?}",
             conflicts(&graph, &report)
         );
-        assert!(
-            graph
-                .provenance()
-                .assumes(Assumption::NkiMatmulAccumulationsCommute)
-        );
 
         let (graph, report) =
             check_under(policy, "check_failure/affine_matmul_partial_read", &partial);
@@ -277,11 +247,6 @@ fn nki_accumulations_across_affine_range_iterations_commute_where_the_policy_exe
         let (graph, report) = check_under(policy, "success/affine_vector_sum", &rows);
         if policy.reductions == Reductions::MatmulAndAdd {
             assert_eq!(report.conclusion(), GraphConclusion::Verified, "{policy:?}");
-            assert!(
-                graph
-                    .provenance()
-                    .assumes(Assumption::NkiTensorTensorAddsCommute)
-            );
         } else {
             assert_eq!(
                 conflicts(&graph, &report),
@@ -405,11 +370,6 @@ fn nki_attention_samples_verify_v10_only_when_hazards_are_tracked_by_address() {
     assert!(!report.conflicts.violations().is_empty());
     let graph = record(&v10, OrderingPolicy::BASELINE);
     assert_eq!(check_graph(&graph).conclusion(), GraphConclusion::Verified);
-    assert!(
-        graph
-            .provenance()
-            .assumes(Assumption::NkiHazardsByPlacedAddress)
-    );
 }
 
 // Test that attention v10's races with hazards tracked per tensor, with or without its
@@ -496,7 +456,7 @@ fn nki_tutorials_accumulating_across_affine_range_iterations_verify_where_exempt
 // Test that a no_reorder block orders its own instructions when the policy keeps blocks in
 // program order, and nothing otherwise: two DMAs writing one tile in a block, and an
 // affine_range's iterations rewriting one tile in a block, race under BASELINE and verify
-// under NO_REORDER, which records its assumption. A write before the block still races the
+// under NO_REORDER. A write before the block still races the
 // block's rewrite and read, until write after write is ordered.
 #[test]
 fn nki_no_reorder_blocks_order_their_own_instructions_when_the_policy_keeps_them() {
@@ -522,23 +482,8 @@ fn nki_no_reorder_blocks_order_their_own_instructions_when_the_policy_keeps_them
             "{name}"
         );
 
-        let (graph, report) = check_under(NO_REORDER, &name, shapes);
+        let (_, report) = check_under(NO_REORDER, &name, shapes);
         assert_eq!(report.conclusion(), GraphConclusion::Verified, "{name}");
-        assert_eq!(
-            graph.provenance().assumptions,
-            [
-                Assumption::SingleNkiInstance,
-                Assumption::NkiArgumentsDistinct,
-                Assumption::NkiInstructionReadsBeforeWrites,
-                Assumption::NkiCompilerAllocation,
-                Assumption::NkiReadAfterWriteOrder,
-                Assumption::NkiWriteAfterReadOrder,
-                Assumption::NkiMatmulAccumulationsCommute,
-                Assumption::NkiTensorTensorAddsCommute,
-                Assumption::NkiHazardsByPlacedAddress,
-                Assumption::NkiNoReorderInProgramOrder
-            ]
-        );
     }
 
     for policy in [OrderingPolicy::BASELINE, NO_REORDER] {
@@ -901,7 +846,7 @@ fn heading(policy: OrderingPolicy) -> String {
 }
 
 // Test each NKI kernel's verdict under every ordering policy against `ordering_policies.txt`
-// (`REVOLTA_BLESS=1` rewrites it): which kernels each assumption about the Neuron compiler
+// (`REVOLTA_BLESS=1` rewrites it): which kernels each choice about the Neuron compiler
 // would let through.
 #[test]
 fn nki_verdicts_under_each_ordering_policy_match_the_table() {

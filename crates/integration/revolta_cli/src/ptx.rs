@@ -27,7 +27,6 @@ impl KernelSide {
         KernelEvidence {
             label: self.label,
             graph: GraphBranch::Checked(&self.report),
-            assumptions: &self.graph.provenance().assumptions,
         }
     }
 }

@@ -45,15 +45,11 @@ fn workgroup_ids_follow_the_kernel_descriptor() {
     }
 }
 
-// Test that graph metadata identifies the selected workgroup and the full launch grid.
+// Test that graph metadata records the full launch grid.
 #[test]
-fn workgroup_graph_records_selected_launch() {
+fn workgroup_graph_records_launch_grid() {
     let run = run_workgroup_id_kernel("workgroup_xyz");
-    let provenance = run.analysis.graph.provenance();
-    assert_eq!(provenance.grid_dim, (3, 4, 6));
-    assert!(
-        provenance.assumes(revolta_graph::Assumption::SingleWorkgroupAnalyzed { id: (2, 3, 5) })
-    );
+    assert_eq!(run.analysis.graph.provenance().grid_dim, (3, 4, 6));
 }
 
 /// Run a coordinate fixture in workgroup (2, 3, 5) with room for all three coordinates per lane,

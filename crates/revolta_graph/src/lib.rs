@@ -37,8 +37,8 @@
 //! * **Properties and declared orders** ([`Key`], [`InOrder`]): every event has intrinsic
 //!   key/value properties, and the producer may annotate more; over them it declares the pairs
 //!   its hardware performs in order.
-//! * **Provenance** ([`Provenance`]) records the launch, target and the model assumptions the
-//!   producer executed under.
+//! * **Provenance** ([`Provenance`]) records the launch, target and source map the producer
+//!   executed under.
 
 mod builder;
 mod check;

@@ -2220,8 +2220,6 @@ impl<'p> Interpreter<'p> {
                 if tested.2 > ONE_SHOT_WAIT_SPIN_LIMIT {
                     return Err(EvalError::OneShotMbarrierWaitSpins { thread: t, pc });
                 }
-                self.graph
-                    .assume(revolta_graph::Assumption::OneShotMbarrierWaitNotComplete);
                 let incomplete = self.arena.bool_val(false);
                 self.write_reg(t, *wait_complete, Value::Scalar(incomplete));
             }

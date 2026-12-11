@@ -32,8 +32,7 @@ artifacts and never call each other or the stage.
     unproven difference, or a kernel whose interpreter records no graph:
     `GraphBranch::NotRecorded`).
 
-  The `Decision` carries the verdict, its evidence, and the union of the
-  modeling assumptions the analyses ran under.
+  The `Decision` carries the verdict and its evidence.
 - **Stage timings** (`stages.rs`): every `KernelRun` carries `FrontendTimes`, the wall time of
   its frontend's parse, execute (IR lowering and symbolic execution, recording the event
   graph), graph (the graph checks) and lift (lowering the outputs to the simplified
@@ -82,10 +81,8 @@ only inline unit tests of their internals.
   instruction, under `OrderingPolicy::BASELINE` (the frontend's) unless a test names
   another: read after write and write after read are ordered, by address through the bytes
   placed tiles share, unless in different `affine_range` iterations, where `nc_matmul` and
-  `tensor_tensor` add accumulations commute instead (`Assumption::NkiReadAfterWriteOrder`,
-  `NkiWriteAfterReadOrder`, `NkiMatmulAccumulationsCommute`, `NkiTensorTensorAddsCommute`,
-  `NkiHazardsByPlacedAddress`; `revolta_trainium_analysis`'s README lists each assumption's
-  evidence). Fixtures whose tiles are written once or rewritten after
+  `tensor_tensor` add accumulations commute instead (`revolta_trainium_analysis`'s README
+  lists each order's evidence). Fixtures whose tiles are written once or rewritten after
   their readers verify, as do the attention samples v1 to v10; each race fixture
   (`trainium/check_failure/`) fails `MemoryConflict` with exactly its expected instruction
   pairs. Two writes with no read between them (`back_to_back_dmas`,
@@ -104,10 +101,9 @@ only inline unit tests of their internals.
   (`REVOLTA_BLESS=1` rewrites it), `ok` or the number of conflicting pairs.
   `nki_out_of_band_dmas_race_unless_the_policy_orders_them`: the `dge_mode.none` DMAs of
   `check_failure/out_of_band_dma_reload` and `out_of_band_dma_buffer_reuse` race under
-  `BASELINE` and verify once `OutOfBandDmas::Ordered` (recording `NkiOutOfBandDmasOrdered`).
+  `BASELINE` and verify once `OutOfBandDmas::Ordered`.
 - `trainium/equivalence_tests.rs`: an NKI kernel proved equal to its spec whose graph
-  verifies is ACCEPT through `solve` and `decide`, citing the baseline's five ordering
-  assumptions, and
+  verifies is ACCEPT through `solve` and `decide`, and
   `check_failure/back_to_back_dmas.py` is rejected through the frontend. The NKI `matmul`, `gemm_relu` and `softmax`
   fixtures against their `.spec` files beside them in `tests/trainium/success/`,
   with `gemm_relu` against the unclamped product and `softmax` against the softmax
