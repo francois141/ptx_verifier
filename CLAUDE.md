@@ -26,8 +26,7 @@ crates/
 ├── revolta_common/     # Base utilities (spans, file caching, error reporting, run logs)
 ├── revolta_expr/       # Expression language (full and simplified arenas, lowering, the shared arithmetic idioms, outputs, .vexpr text format)
 ├── revolta_spec/       # Specs (.spec language -> mathematical form -> FullOutputs)
-├── revolta_graph/      # Typed event graph of one candidate execution (model, builder, invariants, dump)
-├── revolta_graph_check/ # The seven graph checks of the Revolta v2 design (Algorithms 1-7), allocation order and permit, mbarrier release order, and their suite
+├── revolta_graph/      # Typed event graph of one candidate execution (model, builder, invariants, dump) and the graph checks over it (`check/`)
 ├── frontend/         # One analysis per accelerator
 │   ├── revolta_ptx_analysis/ # PTX frontend (lexer, parser) and abstract interpreter (PTX -> expressions + event graph)
 │   ├── revolta_amd_analysis/ # AMD kernel analysis
@@ -44,16 +43,15 @@ crates/
 Direct dependencies of each crate:
 
 ```
-revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common
+revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_lean         → revolta_common
-revolta_pipeline     → revolta_ptx_analysis, revolta_amd_analysis, revolta_trainium_analysis, revolta_equivalence, revolta_graph_check, revolta_graph, revolta_spec, revolta_expr, revolta_common
+revolta_pipeline     → revolta_ptx_analysis, revolta_amd_analysis, revolta_trainium_analysis, revolta_equivalence, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_equivalence  → revolta_expr, revolta_common (+ dev: revolta_spec)
 revolta_spec         → revolta_expr, revolta_common
 revolta_ptx_analysis → revolta_graph, revolta_expr, revolta_common
 revolta_amd_analysis → revolta_graph, revolta_expr
 revolta_trainium_analysis → revolta_graph, revolta_expr
-revolta_graph_check  → revolta_graph, revolta_common
-revolta_graph        → revolta_expr
+revolta_graph        → revolta_expr, revolta_common
 revolta_expr         → revolta_common
 revolta_common       → (nothing)
 ```
@@ -61,8 +59,8 @@ revolta_common       → (nothing)
 `revolta_ptx_analysis` (the producer) and `revolta_equivalence` (the consumer) share
 only the expression language; neither depends on the other. Likewise the
 event graph (`revolta_graph`) is the analysis's only contract with graph
-verification (`revolta_graph_check`). The analysis runs no checker and no
-equivalence and depends on neither branch; only `revolta_pipeline` composes the
+verification (`revolta_graph::check`). The analysis runs no checker and no
+equivalence and depends on neither branch beyond that crate; only `revolta_pipeline` composes the
 stage with the branches, and the two branches never depend on each other or on
 the stage. Tests follow the
 split: `revolta_equivalence`'s are spec-to-spec (`tests/spec_equivalence_tests.rs`
@@ -297,8 +295,8 @@ subscript reading another array `NotAnIndexArray`.
 **Path**: `crates/revolta_graph/`
 
 The typed operation/event graph of one candidate execution, recorded by the
-analysis and consumed by the graph checks; depends only on
-`revolta_expr` (stored values are `ExprId`s of the analysis's arena). The
+analysis and consumed by the graph checks in its `check` module (below); depends only on
+`revolta_expr` (stored values are `ExprId`s of the analysis's arena) and `revolta_common`. The
 crate-level docs in `lib.rs` are the contract.
 
 - Events (`EventId` = trace position) with an `ExecContext`: `Thread(t)`
@@ -513,7 +511,7 @@ racing another thread's use of the object keeps its witness.
 ### Logging (`revolta_common::logging`)
 
 Gated by the `logging` feature (`revolta_ptx_analysis`, `revolta_equivalence`,
-`revolta_graph_check` and `revolta_pipeline`, each turning on `revolta_common/logging`,
+`revolta_graph` and `revolta_pipeline`, each turning on `revolta_common/logging`,
 all passed through by `revolta_cli`); without it the macros log nothing. Wired at the decision points:
 barrier/warp-group fires (trace), deadlock (warn), launch config and
 completion stats (info) in `revolta_ptx_analysis`; VC session recycles (info) and
@@ -1028,9 +1026,14 @@ computed from `a[p, idx[i]]`); `indirect_errors.py`'s kernels must fail, one per
 `helpers.py`'s `row_sums` twice (`common::trainium::check_importing`); both modules hold
 unreached code (a conditional expression, a dict, f-strings) that is never parsed.
 
-## Crate: revolta_graph_check
+## Graph checks (`revolta_graph::check`)
 
-**Path**: `crates/revolta_graph_check/`
+**Path**: `crates/revolta_graph/src/check/`
+
+A private module: the crate root re-exports `check_graph`, its report types (`GraphReport`,
+`GraphConclusion`, `PropertySummary`, `Finding`, `Deadlock`, `Property`, `PropertyResult`,
+`Verdict`, `Unresolved`) and the witnesses tests match on (`ConflictKind`, `Location`,
+`ByteLocation`, `RuleViolation`, `PrefixViolation`, `Unseparated`).
 
 The seven checks of the Revolta v2 design's data-race freedom check (§1.3 of the
 design document), then three beyond it (allocation order and allocation permit,
@@ -1039,7 +1042,7 @@ module each, each callable on an `EventGraph` in
 isolation with explicitly passed certificates, each with its algorithm and
 contract (PASS/FAIL/UNKNOWN meaning) in its module docs. Every check returns
 `PropertyResult<E, V> = Pass(evidence) | Fail(witnesses) | Unknown(unresolved)`;
-none turns an unsupported case into `Pass`. Depends only on `revolta_graph` (and
+none turns an unsupported case into `Pass`. Reads only the rest of `revolta_graph` (and
 `revolta_common`, for its logging macros).
 
 | #  | `Property`             | Algorithm   | Module                                |
@@ -1456,7 +1459,7 @@ AnalysisResult ──► FullOutputs (revolta_expr) + EventGraph (revolta_graph)
     │                 (no verdict; outputs optionally via .vcdump or .vexpr files)
     ├──────────────────────────────┐
     ▼                              ▼
-revolta_equivalence (canon/)     revolta_graph_check (check_graph)
+revolta_equivalence (canon/)     revolta_graph::check (check_graph)
   per-element VC checking        the ten checks (Algorithms 1-7,
   (+ numeric.rs oracle)          allocation order and permit,
                                  mbarrier release order), in order
@@ -1477,7 +1480,7 @@ Memory addresses must be concrete (`u64`) for race detection. Thread indices are
 
 ### 3. Race Detection Is Not Part of the Evaluator
 
-The paper's χ-context detector (Section 4.2) used to run inside the interpreter. It was removed: the interpreter records a typed event graph of its one candidate schedule, and `revolta_graph_check` verifies it downstream with the seven checks of the Revolta v2 design and the allocation-order, allocation-permit and mbarrier release-order checks (memory conflicts through the typed `G_HB` projection, never untyped reachability). A kernel is VERIFIED when its trace completed and all ten checks pass on it; no further schedule argument is consulted.
+The paper's χ-context detector (Section 4.2) used to run inside the interpreter. It was removed: the interpreter records a typed event graph of its one candidate schedule, and `revolta_graph::check` verifies it downstream with the seven checks of the Revolta v2 design and the allocation-order, allocation-permit and mbarrier release-order checks (memory conflicts through the typed `G_HB` projection, never untyped reachability). A kernel is VERIFIED when its trace completed and all ten checks pass on it; no further schedule argument is consulted.
 
 ### 4. Round-Robin Scheduling
 

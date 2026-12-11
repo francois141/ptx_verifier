@@ -12,7 +12,7 @@ use revolta_amd_analysis::{
     WorkgroupLaunch, analyze,
 };
 use revolta_expr::SymbolicOutputs;
-use revolta_graph_check::{GraphConclusion, GraphReport, check_graph};
+use revolta_graph::{GraphConclusion, GraphReport, check_graph};
 
 /// The source text of the AMD test kernel `tests/amd/<name>.s`.
 #[allow(unused_macros)]

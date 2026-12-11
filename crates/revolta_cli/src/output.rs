@@ -8,7 +8,7 @@ use revolta_common::run_log;
 use revolta_equivalence::{EquivCheckReport, EquivOutcome};
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::{EventGraph, EventId, ExecContext};
-use revolta_graph_check::{GraphConclusion, GraphReport};
+use revolta_graph::{GraphConclusion, GraphReport};
 use revolta_pipeline::{Decision, EquivalenceVerdict, Verdict};
 
 pub(crate) fn write_exprs(path: &Path, exprs: &SymbolicOutputs) -> std::io::Result<()> {

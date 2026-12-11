@@ -6,7 +6,7 @@
 //! so `Φ = 0` exactly when `r = 0` and `t = 0`, and `Φ ≤ 0` exactly when `r < 0`, or `r = 0`
 //! and `t ≤ 0`.
 
-use revolta_graph::{
+use crate::{
     BarrierArrivals, ContributionKind, EventGraph, EventId, GenerationId, GenerationKind,
     SyncObjectId, SyncObjectKind,
 };

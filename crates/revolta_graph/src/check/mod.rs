@@ -1,4 +1,4 @@
-//! Graph checks over a `revolta_graph::EventGraph`, in four stages. Checks never run symbolic
+//! Graph checks over an [`EventGraph`](crate::EventGraph), in four stages. Checks never run symbolic
 //! analysis or equivalence checking, and have no per-ISA code: they read the graph's
 //! synchronization and the rules its producer declared (`framework.md`, `checks.md`).
 //!
@@ -12,10 +12,14 @@
 //! Both orders are extracted by [`synchronization::order`]; [`suite`] runs the stages, and a
 //! kernel's conclusion is theirs alone.
 
-pub mod races;
-pub mod result;
-pub mod suite;
-pub mod synchronization;
+mod races;
+mod result;
+mod suite;
+mod synchronization;
 
+pub use races::conflict::{ByteLocation, ConflictKind, Location};
+pub use races::rules::RuleViolation;
 pub use result::{Property, PropertyResult, Unresolved, Verdict};
 pub use suite::{Deadlock, Finding, GraphConclusion, GraphReport, PropertySummary, check_graph};
+pub use synchronization::prefix::PrefixViolation;
+pub use synchronization::separation::Unseparated;

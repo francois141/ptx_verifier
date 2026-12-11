@@ -16,11 +16,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use id_collections::IdVec;
-use revolta_graph::{
+use crate::{
     ArrivalOrdering, AsyncOpId, ContributionKind, EventGraph, EventId, EventKind, ExecContext,
     GenerationId, GenerationKind, MemberOrdering, SyncObjectId, ThreadIx,
 };
+use id_collections::IdVec;
 
 /// Per thread, the latest position known to happen before.
 type Clock = Box<[u32]>;
@@ -161,10 +161,6 @@ impl<'g> HappensBefore<'g> {
 
     pub fn refused(&self) -> &Refused {
         &self.refused
-    }
-
-    pub fn relation(&self) -> Relation {
-        self.relation
     }
 
     fn admitted(&self, g: GenerationId) -> bool {
@@ -324,10 +320,6 @@ pub struct View<'h, 'g> {
 }
 
 impl View<'_, '_> {
-    pub fn event(&self) -> EventId {
-        self.event
-    }
-
     /// `a` happens before the view's event, strictly.
     pub fn precedes(&self, a: EventId) -> bool {
         let hb = self.hb;

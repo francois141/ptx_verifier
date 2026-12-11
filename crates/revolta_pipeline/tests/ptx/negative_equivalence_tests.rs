@@ -7,7 +7,7 @@ use crate::common;
 use revolta_equivalence::{EquivOutcome, check_output_equivalence};
 use revolta_expr::SymbolicOutputs;
 use revolta_expr::text::{read_text, to_text};
-use revolta_graph_check::GraphConclusion;
+use revolta_graph::GraphConclusion;
 use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, ParamValue};
 
 use common::{Ptx, parse_named, verify};

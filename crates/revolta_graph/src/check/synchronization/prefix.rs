@@ -16,12 +16,12 @@
 //! not complete on any ideal, unless the trace aborted before it could. `Φ ≤ 0` is a
 //! completion or an over-arrival (see `counter`).
 
-use revolta_graph::{EventId, GenerationId, Terminal};
+use crate::{EventId, GenerationId, Terminal};
 
-use crate::result::{PropertyResult, Unresolved};
-use crate::synchronization::counter::{Counter, counter, sequences};
-use crate::synchronization::flow::WeightedOrder;
-use crate::synchronization::order::HappensBefore;
+use crate::check::result::{PropertyResult, Unresolved};
+use crate::check::synchronization::counter::{Counter, counter, sequences};
+use crate::check::synchronization::flow::WeightedOrder;
+use crate::check::synchronization::order::HappensBefore;
 
 /// Updates beyond which the quadratic order of one generation is not built.
 const UPDATE_CAP: usize = 4096;

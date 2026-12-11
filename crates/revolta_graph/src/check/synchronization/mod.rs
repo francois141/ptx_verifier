@@ -12,8 +12,8 @@
 //! where only joins do: `mbarrier.init` and the blocking waits are the synchronization, and
 //! relaxed updates (`expect_tx`, `complete_tx`) only count.
 
-pub mod counter;
-pub mod flow;
-pub mod order;
-pub mod prefix;
-pub mod separation;
+pub(crate) mod counter;
+pub(crate) mod flow;
+pub(crate) mod order;
+pub(crate) mod prefix;
+pub(crate) mod separation;

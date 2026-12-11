@@ -11,7 +11,7 @@ CTA** under **one deterministic schedule**, and returns:
 
 It gives no verdict. It runs no race check and no equivalence check. The
 pipeline sends the outputs to `revolta_equivalence` and the graph to
-`revolta_graph_check`.
+`revolta_graph::check`.
 
 ```rust
 let result = revolta_ptx_analysis::analyze(&module, Some("kernel"), config)?;

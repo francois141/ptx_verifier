@@ -4,7 +4,7 @@
 
 use crate::common;
 
-use revolta_graph_check::{GraphConclusion, Property, Verdict};
+use revolta_graph::{GraphConclusion, Property, Verdict};
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::parse::{ParseErrorKind, Parser};
 use revolta_ptx_analysis::{

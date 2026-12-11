@@ -3,8 +3,8 @@
 
 use crate::common;
 
+use revolta_graph::Unseparated;
 use revolta_graph::{AsyncOpKind, EventKind, GenerationKind, ThreadIx};
-use revolta_graph_check::synchronization::separation::Unseparated;
 use revolta_ptx_analysis::AnalysisConfig;
 
 use common::*;

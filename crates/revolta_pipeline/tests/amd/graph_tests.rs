@@ -10,9 +10,9 @@ use revolta_amd_analysis::ArrayKind::{Input, Output};
 use revolta_amd_analysis::OutputType::{F32, U32};
 use revolta_amd_analysis::{ArrayDef, ArrayKind, Element};
 use revolta_graph::AccessMode::{Read, Write};
+use revolta_graph::ConflictKind;
+use revolta_graph::GraphConclusion;
 use revolta_graph::{AsyncOpKind, EventKind, Space};
-use revolta_graph_check::GraphConclusion;
-use revolta_graph_check::races::conflict::ConflictKind;
 
 use common::Side;
 use common::amd::{AmdChecked, amd_fixture, check_amd};

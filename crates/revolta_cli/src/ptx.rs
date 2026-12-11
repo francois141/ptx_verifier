@@ -8,7 +8,7 @@ use revolta_common::file_cache::FileCache;
 use revolta_common::report::{Report, locate_path, report_error};
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::EventGraph;
-use revolta_graph_check::GraphReport;
+use revolta_graph::GraphReport;
 use revolta_pipeline::{GraphBranch, KernelEvidence, verify_kernel};
 use revolta_ptx_analysis::frontend::ascii::{AsAscii, AsciiChar};
 use revolta_ptx_analysis::frontend::ast::Module;

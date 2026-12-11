@@ -6,7 +6,7 @@
 use crate::common;
 
 use revolta_equivalence::check_output_equivalence;
-use revolta_graph_check::{Deadlock, GraphConclusion};
+use revolta_graph::{Deadlock, GraphConclusion};
 use revolta_ptx_analysis::{
     AnalysisConfig, AnalysisError, ArrayDef, ArrayKind, ClcMisuse, ClusterBarrierMisuse, EvalError,
     LowerError, ParamValue, ThreadId, TmaMisuse,

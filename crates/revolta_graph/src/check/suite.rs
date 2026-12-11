@@ -9,15 +9,15 @@
 use std::fmt;
 use std::time::Instant;
 
+use crate::{BlockedThread, EventGraph, EventId, Terminal};
 use revolta_common::logging::info;
-use revolta_graph::{BlockedThread, EventGraph, EventId, Terminal};
 
-use crate::races::conflict::{Race, RaceResult, check_conflicts};
-use crate::races::rules::{RuleResult, RuleViolation, check_rules};
-use crate::result::{Property, PropertyResult, Unresolved, Verdict};
-use crate::synchronization::order::{HappensBefore, Refused, Relation};
-use crate::synchronization::prefix::{PrefixResult, PrefixViolation, check_prefixes};
-use crate::synchronization::separation::{SeparationResult, Unseparated, separate};
+use crate::check::races::conflict::{Race, RaceResult, check_conflicts};
+use crate::check::races::rules::{RuleResult, RuleViolation, check_rules};
+use crate::check::result::{Property, PropertyResult, Unresolved, Verdict};
+use crate::check::synchronization::order::{HappensBefore, Refused, Relation};
+use crate::check::synchronization::prefix::{PrefixResult, PrefixViolation, check_prefixes};
+use crate::check::synchronization::separation::{SeparationResult, Unseparated, separate};
 
 /// Every stage's result for one graph, and how the trace ended.
 #[derive(Debug, Clone)]

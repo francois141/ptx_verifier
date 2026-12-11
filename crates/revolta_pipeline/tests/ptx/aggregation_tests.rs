@@ -2,7 +2,7 @@
 //! `decide` combines them.
 
 use revolta_equivalence::check::EquivCheckOptions;
-use revolta_graph_check::{GraphConclusion, Property, Verdict as PropertyVerdict};
+use revolta_graph::{GraphConclusion, Property, Verdict as PropertyVerdict};
 use revolta_pipeline::{
     Decision, EquivalenceVerdict, GraphBranch, KernelEvidence, KernelVerification, Verdict,
     check_equivalence, decide, verify_kernel,

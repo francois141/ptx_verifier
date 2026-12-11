@@ -155,7 +155,7 @@ Parse errors include a "line N, col M" snippet of the source.
 ## Logging
 
 The Rust crates' logs go to Python's `logging`, under their crate names
-(`revolta_graph_check.suite`, ...). To see every stage:
+(`revolta_graph.check.suite`, ...). To see every stage:
 
 ```python
 import logging

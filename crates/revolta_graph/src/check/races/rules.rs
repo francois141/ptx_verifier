@@ -1,4 +1,4 @@
-//! The producer's declared rules ([`revolta_graph::Rule`]) over the extracted happens-before.
+//! The producer's declared rules ([`crate::Rule`]) over the extracted happens-before.
 //!
 //! ```text
 //! for all rules (P1, P2, scope, requirement), events b matching P2,
@@ -18,14 +18,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use revolta_graph::{
+use crate::{
     Agreement, AsyncOpId, EventGraph, EventId, ExecContext, Footprint, Path, Placement,
     Requirement, Rule, Scope, Space, Step, Terminal, ThreadIx, Value,
 };
 
-use crate::races::declared::UncheckedEvents;
-use crate::result::PropertyResult;
-use crate::synchronization::order::HappensBefore;
+use crate::check::races::declared::UncheckedEvents;
+use crate::check::result::PropertyResult;
+use crate::check::synchronization::order::HappensBefore;
 
 /// VIOLATION(a, b) of the rule at `rule` in the graph's declaration order; `second` is `None`
 /// when no second event follows `a` as a `FollowedBy` rule requires.
@@ -177,7 +177,7 @@ fn matching(
     graph: &EventGraph,
     unchecked: &UncheckedEvents<'_>,
     rule: &Rule,
-    pattern: &revolta_graph::Pattern,
+    pattern: &crate::Pattern,
 ) -> Vec<EventId> {
     let in_scope = |e: EventId| match rule.scope {
         Scope::Overlap => graph.footprint(e).is_some(),
@@ -215,7 +215,7 @@ fn granules(space: Space, footprint: Footprint) -> Vec<(Space, u64)> {
 /// The first events of a rule, indexed by its scope.
 enum ScopeIndex {
     Overlap(HashMap<(Space, u64), Vec<EventId>>),
-    SameValue(revolta_graph::Key, HashMap<Value, Vec<EventId>>),
+    SameValue(crate::Key, HashMap<Value, Vec<EventId>>),
 }
 
 impl ScopeIndex {

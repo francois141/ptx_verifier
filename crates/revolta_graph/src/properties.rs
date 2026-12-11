@@ -5,7 +5,7 @@
 //! [`crate::GraphBuilder::annotate`]. It then declares, with [`crate::GraphBuilder::declare`],
 //! the [`Declaration`]s of its ISA: ordering [`Rule`]s, events the checks leave [`Unchecked`],
 //! and pairs its hardware performs [`InOrder`]. The graph only stores declarations;
-//! `revolta_graph_check` enforces them and has no per-ISA knowledge of its own.
+//! [`crate::check`] enforces them and has no per-ISA knowledge of its own.
 
 use std::borrow::Cow;
 

@@ -1,7 +1,7 @@
 # The graph checks' frontend interface
 
 This document is for frontend authors: what an interpreter records, and how it declares the
-ordering obligations of its ISA, so that the graph checks (`revolta_graph_check::check_graph`)
+ordering obligations of its ISA, so that the graph checks (`revolta_graph::check_graph`)
 can enforce them. How the checks run is in [checks.md](checks.md).
 
 The interface has two layers:
@@ -15,7 +15,7 @@ The interface has two layers:
    (`EventGraph::declarations`).
 
 The checker has no per-ISA code: no instruction name, async-op kind or lane count appears in
-`revolta_graph_check`. Each frontend depends only on `revolta_graph`, and keeps all its
+`revolta_graph::check`. Each frontend depends only on `revolta_graph`, and keeps all its
 declarations in one module:
 
 | Frontend | Module | Declares |

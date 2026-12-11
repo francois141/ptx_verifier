@@ -12,7 +12,6 @@ revolta_common = { path = "./crates/revolta_common" }
 revolta_equivalence = { path = "./crates/backend/revolta_equivalence" }
 revolta_expr = { path = "./crates/revolta_expr" }
 revolta_graph = { path = "./crates/revolta_graph" }
-revolta_graph_check = { path = "./crates/revolta_graph_check" }
 revolta_lean = { path = "./crates/backend/revolta_lean" }
 revolta_pipeline = { path = "./crates/revolta_pipeline" }
 revolta_ptx_analysis = { path = "./crates/frontend/revolta_ptx_analysis" }

@@ -20,11 +20,11 @@
 //! the first rule keeps `v` out of `k` (and a parity wait from returning through `k - 1`), the
 //! second keeps a parity wait of `k` from finding `k + 1` complete and binding `k + 2`.
 
-use revolta_graph::{ContributionKind, EventGraph, EventId, EventKind, GenerationId, SyncObjectId};
+use crate::{ContributionKind, EventGraph, EventId, EventKind, GenerationId, SyncObjectId};
 
-use crate::result::{PropertyResult, Unresolved};
-use crate::synchronization::counter::{counter, sequences};
-use crate::synchronization::order::{HappensBefore, Refused};
+use crate::check::result::{PropertyResult, Unresolved};
+use crate::check::synchronization::counter::{counter, sequences};
+use crate::check::synchronization::order::{HappensBefore, Refused};
 
 /// A generation pair of `object`, `previous` = k and `next` = k + 1, not shown separated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +119,7 @@ pub fn separate(candidate: &HappensBefore<'_>) -> (SeparationResult, Refused) {
 fn entries(graph: &EventGraph, g: GenerationId) -> Vec<EventId> {
     let generation = graph.generation(g);
     let init = graph.object(generation.object).init;
-    let pre_init = generation.kind == revolta_graph::GenerationKind::MbarrierPreInit;
+    let pre_init = generation.kind == crate::GenerationKind::MbarrierPreInit;
     let updates = generation
         .contributions
         .iter()

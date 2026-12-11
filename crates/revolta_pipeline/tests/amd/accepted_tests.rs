@@ -14,7 +14,7 @@ use revolta_amd_analysis::{
 };
 use revolta_expr::SymbolicOutputs;
 use revolta_expr::symbolic_simplified::ExprNode;
-use revolta_graph_check::{GraphConclusion, check_graph};
+use revolta_graph::{GraphConclusion, check_graph};
 
 // Test nonzero X/Y/Z coordinates in every lane, including descriptors with unused axes.
 #[test]
