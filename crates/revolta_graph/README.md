@@ -2,8 +2,7 @@
 
 The typed event graph of **one candidate execution** of a kernel. The analysis
 (`revolta_ptx_analysis`) records it while it interprets the kernel; the graph checks
-(`revolta_graph_check`) read it. Neither side
-depends on the other: this crate (plus `revolta_expr`, for stored values) is
+(`revolta_graph_check`) read it. Neither side depends on the other: this crate (plus `revolta_expr`, for stored values) is
 their whole contract.
 
 The graph is a record of what happened in the one schedule the interpreter
