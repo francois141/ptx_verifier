@@ -1,2 +1,2 @@
 [tool.uv.workspace]
-members = ["crates/integration/revolta_py"]
+members = ["crates/integration/revolta_py", "crates/pipeline_tests"]

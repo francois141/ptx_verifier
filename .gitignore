@@ -2,6 +2,8 @@
 /target
 /dist
 **/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
 
 # Revolta output
 /revolta-logs

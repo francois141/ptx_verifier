@@ -1,0 +1,19 @@
+[project]
+name = "pipeline-tests"
+version = "0.1.0"
+description = "End-to-end integration tests over the revolta Python bindings"
+requires-python = ">=3.9"
+dependencies = [
+    "maturin>=1.5,<2.0",
+    "pytest>=8",
+    "revolta",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+revolta = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

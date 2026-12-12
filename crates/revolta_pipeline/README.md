@@ -46,7 +46,8 @@ artifacts and never call each other or the stage.
 
 ## Tests
 
-Every kernel-driven test in the workspace lives here, end to end, for all three ISAs:
+Every Rust kernel-driven test in the workspace lives here, end to end, for all three ISAs
+(Python end-to-end tests over the `revolta` bindings live in `crates/pipeline_tests/`):
 PTX kernels from `tests/ptx/`, AMD kernels from `tests/amd/` and NKI kernels from
 `tests/trainium/`, each sorted into the outcome folders of [Kernel layout](#kernel-layout).
 Each ISA is one test target, `tests/<isa>/main.rs`, its suites modules beside its kernels:

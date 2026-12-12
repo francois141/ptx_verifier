@@ -44,10 +44,11 @@ crates/
 ├── backend/          # The two solvers
 │   ├── revolta_equivalence/ # Equivalence checking of expressions (decision procedure, VC dumps)
 │   └── revolta_lean/   # Lean proofs of extracted obligations (acceptance check, agent tools over MCP, Claude Code prover)
-├── revolta_pipeline/   # Analysis -> {equivalence, graph} branches -> ACCEPT/REJECT/UNKNOWN; every end-to-end PTX test
-└── integration/      # The entry points over the pipeline
-    ├── revolta_cli/    # Command-line interface
-    └── revolta_py/     # Python bindings (the `revolta` module)
+├── revolta_pipeline/   # Analysis -> {equivalence, graph} branches -> ACCEPT/REJECT/UNKNOWN; every Rust end-to-end kernel test
+├── integration/      # The entry points over the pipeline
+│   ├── revolta_cli/    # Command-line interface
+│   └── revolta_py/     # Python bindings (the `revolta` module)
+└── pipeline_tests/     # Python end-to-end integration tests over `revolta_py` (compiled CUDA PTX fixtures)
 ```
 
 ### Dependency Graph
@@ -55,6 +56,7 @@ crates/
 Direct dependencies of each crate:
 
 ```
+pipeline_tests       → revolta_py (Python workspace dependency)
 revolta_cli          → revolta_pipeline, revolta_equivalence, revolta_ptx_analysis, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_py           → revolta_pipeline, revolta_lean, revolta_equivalence, revolta_ptx_analysis, revolta_trainium_analysis, revolta_graph, revolta_spec, revolta_expr, revolta_common
 revolta_lean         → revolta_common
@@ -79,7 +81,7 @@ the stage. Tests follow the
 split: `revolta_equivalence`'s are spec-to-spec (`tests/spec_equivalence_tests.rs`
 over the `.spec` files in `tests/specs/`, and `tests/spec_identity_tests.rs`:
 one test per `tests/specs/equivalent/<case>_{lhs,rhs}.spec` identity;
-dev-dependency `revolta_spec` only), while every kernel-driven test is end-to-end in
+dev-dependency `revolta_spec` only), while every Rust kernel-driven test is end-to-end in
 `revolta_pipeline/tests/`, one test target per ISA (`ptx_tests`, `amd_tests`,
 `trainium_tests`: `tests/<isa>/main.rs`, its suites as modules beside its kernels, each
 kernel in its outcome folder: `success/`, `check_failure/` (a graph check rejects it),
@@ -89,7 +91,8 @@ kernel in its outcome folder: `success/`, `check_failure/` (a graph check reject
 property's typed witness, and every kernel run expected to complete must
 conclude `Verified` (not merely unrejected) before its symbolic outputs are
 compared with the kernel's `.out` file
-(`REVOLTA_BLESS=1` rewrites them). The analysis crates keep only their inline unit
+(`REVOLTA_BLESS=1` rewrites them). Python end-to-end tests over the `revolta` bindings live
+in `crates/pipeline_tests/`. The analysis crates keep only their inline unit
 tests of internals.
 
 ## Crate: revolta_common
@@ -1244,7 +1247,7 @@ and equivalence suites.
 
 ### End-to-end tests (`tests/`)
 
-Every kernel-driven test of the workspace, in three test targets, `ptx_tests`,
+Every Rust kernel-driven test of the workspace, in three test targets, `ptx_tests`,
 `amd_tests` and `trainium_tests` (`tests/<isa>/main.rs`, one module per suite). The AMD and
 NKI suites are those above; `common::amd` and `common::trainium` hold their helpers. Each
 PTX suite, a module of `tests/ptx/`, runs
@@ -1433,6 +1436,14 @@ Commands:
 
 Every run writes a `revolta_common::run_log` file (`--log-dir`/
 `--no-log-file`).
+
+## Package: pipeline_tests
+
+**Path**: `crates/pipeline_tests/`
+
+Pure-Python `pytest` suite (`just test-python`, included in `just test`) exercising `revolta_py`
+end to end over committed `ptx/*.ptx` fixtures compiled from `cuda/*.cu` + `cuda/cuda_shim.h`
+with LLVM Clang (`just compile-cuda`) and checked against `specs/*.spec`.
 
 ## Data Flow
 

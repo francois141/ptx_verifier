@@ -5,6 +5,7 @@
 
 # The interpreter NKI kernels are traced with (`revolta_trainium_analysis`'s `Tracer`).
 export REVOLTA_PYTHON := env("REVOLTA_PYTHON", justfile_directory() / "target/revolta-python/bin/python")
+export REVOLTA_CLANG := env("REVOLTA_CLANG", "/opt/homebrew/opt/llvm@21/bin/clang")
 
 # List the recipes
 help:
@@ -12,9 +13,18 @@ help:
 
 # ===== Tests ==================================================================
 
+# Run every Rust and Python test of the workspace
+test: test-rust test-python
+
 # Run every Rust unit and integration test of the workspace
-test: python-env
+test-rust: python-env
     cargo test --release --workspace --no-fail-fast -- --test-threads 16 --color always
+
+# Rebuild revolta_py in release and run the Python integration tests
+test-python:
+    uv sync -q --package pipeline-tests
+    VIRTUAL_ENV="{{justfile_directory()}}/.venv" .venv/bin/maturin develop -q --release -m crates/integration/revolta_py/Cargo.toml
+    uv run --no-sync --package pipeline-tests pytest crates/pipeline_tests
 
 # Run revolta_pipeline's end-to-end tests of every ISA (PTX, AMD and Trainium kernels)
 all: python-env
@@ -36,9 +46,9 @@ check-rust:
     cargo check --workspace
     cargo clippy --workspace
 
-# Lint the Python bindings and the NKI tracer
+# Lint the Python bindings, end-to-end tests and the NKI tracer
 check-python:
-    uv run ruff check crates/integration/revolta_py crates/frontend/revolta_trainium_analysis/tracer
+    uv run ruff check crates/integration/revolta_py crates/pipeline_tests crates/frontend/revolta_trainium_analysis/tracer
 
 # Format the Rust and Python sources in place
 format: format-rust format-python
@@ -47,9 +57,19 @@ format: format-rust format-python
 format-rust:
     cargo fmt --all
 
-# Format the Python bindings and the NKI tracer
+# Format the Python bindings, end-to-end tests and the NKI tracer
 format-python:
-    uv run ruff format crates/integration/revolta_py crates/frontend/revolta_trainium_analysis/tracer
+    uv run ruff format crates/integration/revolta_py crates/pipeline_tests crates/frontend/revolta_trainium_analysis/tracer
+
+# Compile crates/pipeline_tests/cuda/*.cu to ptx/*.ptx with LLVM Clang ($REVOLTA_CLANG)
+compile-cuda:
+    mkdir -p crates/pipeline_tests/ptx
+    for cu in crates/pipeline_tests/cuda/*.cu; do \
+        "$REVOLTA_CLANG" -x cuda --cuda-device-only --cuda-gpu-arch=sm_90 \
+            -nocudainc -nocudalib -fms-extensions -Xclang -target-feature -Xclang +ptx86 \
+            -include crates/pipeline_tests/cuda/cuda_shim.h -O2 -g0 -fno-verbose-asm \
+            -S "$cu" -o "crates/pipeline_tests/ptx/$(basename "$cu" .cu).ptx"; \
+    done
 
 # ===== PTX ====================================================================
 
