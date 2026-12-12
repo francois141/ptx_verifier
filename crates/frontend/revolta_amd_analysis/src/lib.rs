@@ -6,10 +6,12 @@ mod analysis;
 mod error;
 mod eval;
 mod ir;
+mod launch;
 mod lower;
 
 pub use analysis::{
-    AnalysisError, AnalysisResult, GridAnalysis, StoreConflict, analyze, analyze_grid,
+    AmdAnalysisConfig, AnalysisError, AnalysisResult, GridAnalysis, StoreConflict, analyze,
+    analyze_grid,
 };
 pub use eval::{
     ArrayDef, ArrayKind, Element, EvalError, LdsLaneAccess, LdsRace, OutputType, Terminal, WaveId,

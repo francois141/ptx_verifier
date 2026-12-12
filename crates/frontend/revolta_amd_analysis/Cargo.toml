@@ -8,3 +8,5 @@ id_collections.workspace = true
 revolta_common.workspace = true
 revolta_expr.workspace = true
 revolta_graph.workspace = true
+serde.workspace = true
+serde_json.workspace = true

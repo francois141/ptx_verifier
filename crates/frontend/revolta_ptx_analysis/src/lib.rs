@@ -8,12 +8,12 @@ mod analysis;
 mod config;
 mod eval;
 mod ir;
-mod launch_file;
+mod launch;
 mod lower;
 
 pub use analysis::{AnalysisError, AnalysisParts, AnalysisResult, analyze};
 pub use config::{
-    AnalysisConfig, ArrayDef, ArrayKind, FieldValue, IntWidth, ParamValue, StructField,
+    ArrayDef, ArrayKind, FieldValue, IntWidth, ParamValue, PtxAnalysisConfig, StructField,
     TensorMapMode, TensorMapValue,
 };
 pub use eval::{
@@ -23,5 +23,4 @@ pub use ir::tensor_map::{
     Im2colBox, TensorElemType, TensorFillMode, TensorInterleaveLayout, TensorSwizzleAtomicity,
     TensorSwizzleMode,
 };
-pub use launch_file::{LaunchFile, SpecFile};
 pub use lower::LowerError;

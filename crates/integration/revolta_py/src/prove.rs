@@ -11,7 +11,6 @@ use revolta_common::logging::info;
 use revolta_lean::{ClaudeCode, LeanCheck, ToolServer, Usage};
 use revolta_pipeline::{LeanProver, LeanSolution};
 
-use crate::config::ConfigPy;
 use crate::error::{RevoltaError, other_error_to_py};
 use crate::extract::LeanRun;
 use crate::logging::StderrEcho;
@@ -167,7 +166,7 @@ fn usage_dict(usage: Usage) -> BTreeMap<String, u64> {
 /// step of the proof), with the time, and a summary of the time, turns, cost and tokens at the end.
 #[pyfunction]
 #[pyo3(signature = (
-    path, config=None, *, spec, output_dir, lean_project=None, kernel=None, dims=None,
+    path, config=None, *, spec=None, output_dir, lean_project=None, kernel=None, dims=None,
     tolerance=None, input_bound=None, equivalence=true, model=revolta_lean::DEFAULT_MODEL, effort="high",
     max_turns=60, claude=None, verbose=false
 ))]
@@ -175,8 +174,8 @@ fn usage_dict(usage: Usage) -> BTreeMap<String, u64> {
 pub fn prove_lean(
     py: Python<'_>,
     path: PathBuf,
-    config: Option<&ConfigPy>,
-    spec: &str,
+    config: Option<&Bound<'_, PyAny>>,
+    spec: Option<&str>,
     output_dir: PathBuf,
     lean_project: Option<PathBuf>,
     kernel: Option<&str>,
@@ -199,7 +198,7 @@ pub fn prove_lean(
         "[revolta] {}: analysis, graph checks, equivalence check, Lean proof",
         path.display()
     );
-    let mut lean = LeanRun::new(path, config, spec, kernel, dims, equivalence)?;
+    let mut lean = LeanRun::new(py, path, config, spec, kernel, dims, equivalence)?;
     let race_verified = race_verified(&lean.run);
     info!("[analysis] {} kernel analyzed", lean.isa);
     if race_verified {

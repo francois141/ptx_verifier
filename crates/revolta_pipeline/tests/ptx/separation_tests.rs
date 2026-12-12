@@ -5,12 +5,12 @@ use crate::common;
 
 use revolta_graph::Unseparated;
 use revolta_graph::{AsyncOpKind, EventKind, GenerationKind, ThreadIx};
-use revolta_ptx_analysis::AnalysisConfig;
+use revolta_ptx_analysis::PtxAnalysisConfig;
 
 use common::*;
 
 /// The separation stage's witnesses for `module`'s execution; panics if the stage passed.
-fn unseparated(module: &Ptx, config: AnalysisConfig) -> (Checked, Vec<Unseparated>) {
+fn unseparated(module: &Ptx, config: PtxAnalysisConfig) -> (Checked, Vec<Unseparated>) {
     let checked = check(module, None, config);
     let witnesses = checked.report.separation.violations().to_vec();
     assert!(

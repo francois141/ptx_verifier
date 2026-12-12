@@ -9,13 +9,13 @@ use revolta_graph::{
     ArrivalOrdering, AsyncOpKind, ContributionKind, EventGraph, EventId, EventKind, ThreadIx,
 };
 use revolta_graph::{GraphConclusion, Property};
-use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, ParamValue};
+use revolta_ptx_analysis::{ArrayDef, ArrayKind, ParamValue, PtxAnalysisConfig};
 
 use common::*;
 
 /// `in` as eight `u32`s (two 16-byte bulk copies) and one `out` word per thread.
-fn two_copies_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((64, 1, 1));
+fn two_copies_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((64, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),

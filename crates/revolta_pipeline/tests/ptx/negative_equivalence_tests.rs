@@ -8,7 +8,7 @@ use revolta_equivalence::{EquivOutcome, check_output_equivalence};
 use revolta_expr::SymbolicOutputs;
 use revolta_expr::text::{read_text, to_text};
 use revolta_graph::GraphConclusion;
-use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, ParamValue};
+use revolta_ptx_analysis::{ArrayDef, ArrayKind, ParamValue, PtxAnalysisConfig};
 
 use common::{Ptx, parse_named, verify};
 
@@ -17,8 +17,8 @@ use common::{Ptx, parse_named, verify};
 // =========================================================================
 
 /// Symbolic f32 `in` array plus f32 `out` array.
-fn f32_config(threads: u32, in_len: u64, out_len: u64) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((threads, 1, 1));
+fn f32_config(threads: u32, in_len: u64, out_len: u64) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((threads, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -43,8 +43,8 @@ fn f32_config(threads: u32, in_len: u64, out_len: u64) -> AnalysisConfig {
 }
 
 /// Symbolic f16 `in` array plus f16 `out` array (2-byte elements).
-fn f16_config(in_len: u64, out_len: u64) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+fn f16_config(in_len: u64, out_len: u64) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -69,8 +69,8 @@ fn f16_config(in_len: u64, out_len: u64) -> AnalysisConfig {
 }
 
 /// Output-only u32 array (for the constant-sentinel kernels).
-fn u32_out_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+fn u32_out_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -85,7 +85,7 @@ fn u32_out_config() -> AnalysisConfig {
 /// One runnable kernel: parsed PTX plus the launch config it runs under.
 struct Kernel {
     ptx: Ptx,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
 }
 
 /// One almost-equivalent pair: `reference` and `mutant` differ in exactly

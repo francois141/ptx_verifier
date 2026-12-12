@@ -11,7 +11,7 @@ use revolta_expr::FullOutputs;
 use revolta_expr::symbolic_full::ExprArena;
 use revolta_graph::{EventGraph, InstructionInfo, Provenance, ThreadUnit};
 
-use crate::config::AnalysisConfig;
+use crate::config::PtxAnalysisConfig;
 use crate::eval::{EvalError, Interpreter, OutputsUnavailable, RunArtifacts, Stats};
 use crate::ir::LoweredProgram;
 use crate::lower::{LowerError, lower_function};
@@ -158,7 +158,7 @@ pub fn module_vars(module: &Module) -> Vec<VarDecl> {
 pub fn analyze(
     module: &Module,
     kernel: Option<&str>,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
 ) -> Result<AnalysisResult, AnalysisError> {
     let func = find_kernel(module, kernel)?;
     let vars = module_vars(module);
@@ -177,7 +177,7 @@ pub fn analyze(
 fn provenance(
     module: &Module,
     func: &Function,
-    config: &AnalysisConfig,
+    config: &PtxAnalysisConfig,
     program: &LoweredProgram,
 ) -> Provenance {
     let instructions = program

@@ -2,14 +2,14 @@ import revolta
 
 spec = "dim N; array a[N]; array b[N]; array out[N]; out[i] = a[i] + b[i];"
 size = 64
-config = revolta.Config(block=(size, 1, 1))
-for name, base, kind in (
-    ("a", 0x10000, revolta.ArrayKind.Input),
-    ("b", 0x20000, revolta.ArrayKind.Input),
-    ("out", 0x30000, revolta.ArrayKind.Output),
-):
-    config.add_array(revolta.ArrayDef(name, base, 4, size, kind))
-    config.add_param(revolta.Param.array_ptr(name))
+config = {
+    "block": size,
+    "arrays": [
+        {"name": name, "kind": kind, "dtype": "f32", "shape": [size]}
+        for name, kind in (("a", "in"), ("b", "in"), ("out", "out"))
+    ],
+    "params": [{"ptr": "a"}, {"ptr": "b"}, {"ptr": "out"}],
+}
 
 result = revolta.solve(
     "crates/revolta_pipeline/tests/amd/success/add.s",

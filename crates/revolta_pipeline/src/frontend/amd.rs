@@ -2,28 +2,22 @@
 //! event graph (its LDS accesses, waits and barriers).
 
 use revolta_amd_analysis::frontend::parse::parse_kernel;
-use revolta_amd_analysis::{
-    ArrayDef, ArrayKind, Element, OutputType, Terminal, WorkgroupLaunch, analyze,
-};
+use revolta_amd_analysis::{AmdAnalysisConfig, Terminal, analyze};
 use revolta_common::logging::info;
 use revolta_common::timing::timed;
-use revolta_ptx_analysis::{
-    AnalysisConfig, ArrayDef as LaunchArray, ArrayKind as LaunchKind, ParamValue,
-};
 
 use super::{Frontend, kernel_name};
 use crate::types::{AmdFrontend, FrontendError, KernelExecution};
 
-/// Where the kernel argument buffer sits: below the first array a launch file lays out.
-const KERNARG_ADDRESS: u64 = 0x1000;
-
 impl Frontend for AmdFrontend {
+    type Config = AmdAnalysisConfig;
+
     /// The default kernel is the source's only `.amdhsa_kernel` descriptor.
     fn execute(
         &self,
         source: &str,
         kernel: Option<&str>,
-        launch: AnalysisConfig,
+        config: AmdAnalysisConfig,
     ) -> Result<KernelExecution, FrontendError> {
         let name = kernel_name(kernel, || descriptors(source))?;
 
@@ -34,15 +28,15 @@ impl Frontend for AmdFrontend {
             span: None,
         })?;
 
-        let (workgroup, kernarg, arrays) = workgroup_launch(&launch)?;
-        let (x, y, z) = workgroup.workgroup_size;
+        let (x, y, z) = config.launch.workgroup_size;
 
         info!(
             "[analysis] AMD kernel '{name}': running workgroup 0 ({x}x{y}x{z} work-items) and \
              extracting its event graph"
         );
 
-        let (result, execute) = timed(|| analyze(&parsed, &workgroup, &kernarg, &arrays));
+        let (result, execute) =
+            timed(|| analyze(&parsed, &config.launch, &config.kernarg, &config.arrays));
         let result = result.map_err(|e| FrontendError::Analysis(e.to_string()))?;
 
         let written = result
@@ -80,120 +74,4 @@ fn descriptors(source: &str) -> Vec<String> {
             (directive == ".amdhsa_kernel").then(|| name.trim().to_string())
         })
         .collect()
-}
-
-/// `launch` as `revolta_amd_analysis` takes it. The parameters fill the argument buffer as clang
-/// lays out kernel arguments: each at the next offset aligned to its size.
-fn workgroup_launch(
-    launch: &AnalysisConfig,
-) -> Result<(WorkgroupLaunch, Vec<u8>, Vec<ArrayDef>), FrontendError> {
-    if !launch.global_values.is_empty() {
-        return Err(FrontendError::Launch(
-            "AMD kernels take no module-scope globals".into(),
-        ));
-    }
-
-    let dynamic_lds_bytes = u32::try_from(launch.dynamic_shared_bytes).map_err(|_| {
-        FrontendError::Launch("the dynamic shared size does not fit 32 bits".into())
-    })?;
-
-    let arrays = launch
-        .arrays
-        .iter()
-        .map(|array| word_array(array, contents_of(launch, &array.name)))
-        .collect::<Result<_, _>>()?;
-
-    let mut kernarg = Vec::new();
-    for param in &launch.params {
-        let bytes = argument(launch, param)?;
-        kernarg.resize(kernarg.len().next_multiple_of(bytes.len()), 0);
-        kernarg.extend(bytes);
-    }
-
-    let workgroup = WorkgroupLaunch {
-        kernarg_address: KERNARG_ADDRESS,
-        workgroup_size: launch.block_dim,
-        workgroup_id: (0, 0, 0),
-        grid_size: launch.grid_dim,
-        dynamic_lds_bytes,
-    };
-
-    Ok((workgroup, kernarg, arrays))
-}
-
-fn contents_of<'a>(launch: &'a AnalysisConfig, name: &str) -> Option<&'a [u32]> {
-    launch
-        .array_contents
-        .iter()
-        .find(|(array, _)| array == name)
-        .map(|(_, words)| words.as_slice())
-}
-
-fn word_array(array: &LaunchArray, contents: Option<&[u32]>) -> Result<ArrayDef, FrontendError> {
-    let kind = match array.kind {
-        LaunchKind::Input => match contents {
-            Some(words) => ArrayKind::Integers(words.into()),
-            None => ArrayKind::Input,
-        },
-        // A launch carries no element type, so every output word is read as an f32.
-        LaunchKind::Output => ArrayKind::Output(OutputType::F32),
-        LaunchKind::InputOutput | LaunchKind::IndexInput => {
-            return Err(FrontendError::Launch(format!(
-                "AMD array `{}` must be `in` or `out`",
-                array.name
-            )));
-        }
-    };
-
-    // A launch names no element type: the only 16-bit format the AMD model reads is bf16.
-    let element = match array.elem_width {
-        4 => Element::Word,
-        2 => Element::Bf16,
-        width => {
-            return Err(FrontendError::Launch(format!(
-                "AMD array `{}` has {width}-byte elements; AMD arrays hold 32-bit words or bf16",
-                array.name
-            )));
-        }
-    };
-
-    Ok(ArrayDef {
-        name: array.name.clone(),
-        base: array.base,
-        len: array.len,
-        kind,
-        element,
-    })
-}
-
-/// The bytes of one kernel argument: a 64-bit array base, a 32-bit integer or an f32.
-fn argument(launch: &AnalysisConfig, param: &ParamValue) -> Result<Vec<u8>, FrontendError> {
-    match param {
-        ParamValue::ArrayPtr(name) => launch
-            .array(name)
-            .map(|array| array.base.to_le_bytes().to_vec())
-            .ok_or_else(|| FrontendError::Launch(format!("`ptr:{name}` names no array"))),
-        ParamValue::Int(value) => i32::try_from(*value)
-            .map(|value| value.to_le_bytes().to_vec())
-            .map_err(|_| {
-                FrontendError::Launch(format!("`int:{value}` does not fit a 32-bit argument"))
-            }),
-        ParamValue::Float(value) => {
-            let single = *value as f32;
-
-            if f64::from(single) == *value {
-                Ok(single.to_le_bytes().to_vec())
-            } else {
-                Err(FrontendError::Launch(format!(
-                    "`float:{value}` is not exactly an f32"
-                )))
-            }
-        }
-        ParamValue::SymFloat(name) => Err(FrontendError::Launch(format!(
-            "`sym:{name}` has no bytes: AMD kernel arguments are concrete"
-        ))),
-        ParamValue::Struct(_) => Err(FrontendError::Launch(
-            "AMD kernels take no struct parameters".into(),
-        )),
-    }
 }

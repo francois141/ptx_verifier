@@ -15,7 +15,6 @@ revolta_expr.workspace = true
 revolta_graph.workspace = true
 revolta_lean = { workspace = true, features = ["logging"] }
 revolta_pipeline.workspace = true
-revolta_ptx_analysis.workspace = true
 revolta_spec.workspace = true
 revolta_trainium_analysis.workspace = true
 pyo3 = { version = "0.29", features = ["extension-module"] }

@@ -9,7 +9,7 @@ use id_collections::IdVec;
 
 use crate::frontend::ast::ScalarType;
 
-use crate::config::{AnalysisConfig, ParamValue};
+use crate::config::{ParamValue, PtxAnalysisConfig};
 use crate::eval::arithm::{expr_type, wide_type};
 use crate::eval::async_bulk::{BulkStore, complete_bulk_groups};
 use crate::eval::cluster_barrier::ClusterBarrier;
@@ -236,7 +236,7 @@ struct MemRegions {
 pub struct Interpreter<'p> {
     pub(in crate::eval) program: &'p LoweredProgram,
     pub(in crate::eval) arena: ExprArena,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
     pub(in crate::eval) n_threads: u32,
     /// Shared `Undefined` node returned for reads of never-written
     /// registers (see `read_reg`).
@@ -280,7 +280,7 @@ pub struct Interpreter<'p> {
 impl<'p> Interpreter<'p> {
     pub fn new(
         program: &'p LoweredProgram,
-        config: AnalysisConfig,
+        config: PtxAnalysisConfig,
         provenance: Provenance,
     ) -> EvalResult<Self> {
         let n_threads = config.num_threads();
@@ -2815,7 +2815,7 @@ impl<'p> Interpreter<'p> {
                 continue;
             }
             // Both sums below are exact: `addr + width` fits in its region and
-            // the array's end fits in u64 (`AnalysisConfig::validate`), so with
+            // the array's end fits in u64 (`PtxAnalysisConfig::validate`), so with
             // width >= 1 neither `- 1` can wrap.
             let end = array.base + size;
             let first = (addr.max(array.base) - array.base) / array.elem_width;

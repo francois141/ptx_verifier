@@ -15,7 +15,7 @@ pub enum ParamValue {
     Float(f64),
     /// Symbolic float input with the given name (e.g. "alpha")
     SymFloat(String),
-    /// Pointer to a named array from `AnalysisConfig::arrays`
+    /// Pointer to a named array from `PtxAnalysisConfig::arrays`
     ArrayPtr(String),
     /// A by-value struct (a `.param .b8 name[N]` aggregate) as the concrete
     /// bytes of its fields; the bytes no field covers read `Undefined`
@@ -34,7 +34,7 @@ pub enum FieldValue {
     /// A little-endian integer; `value` holds its two's-complement bits, so a
     /// signed and an unsigned field of one width store alike
     Int { value: i64, width: IntWidth },
-    /// The 8-byte base address of a named array from `AnalysisConfig::arrays`
+    /// The 8-byte base address of a named array from `PtxAnalysisConfig::arrays`
     ArrayPtr(String),
     /// A 128-byte `CUtensorMap` (a TMA descriptor the host encoded), given
     /// by its fields since its bytes are opaque (PTX ISA 5.5.8)
@@ -151,7 +151,7 @@ impl ArrayDef {
 
 /// Full configuration for analyzing one kernel.
 #[derive(Debug, Clone)]
-pub struct AnalysisConfig {
+pub struct PtxAnalysisConfig {
     /// Threads per block
     pub block_dim: (u32, u32, u32),
     /// Grid dimensions (only used for `%nctaid`)
@@ -176,7 +176,7 @@ pub struct AnalysisConfig {
     pub float_arrays: Vec<(String, crate::frontend::ast::ScalarType)>,
 }
 
-impl AnalysisConfig {
+impl PtxAnalysisConfig {
     pub fn new(block_dim: (u32, u32, u32)) -> Self {
         Self {
             block_dim,
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn validate_accepts_disjoint_arrays_and_plain_sym_names() {
-        let mut config = AnalysisConfig::new((1, 1, 1));
+        let mut config = PtxAnalysisConfig::new((1, 1, 1));
         config.arrays.push(array("in", 0x1000, 16));
         config.arrays.push(array("out", 0x2000, 16));
         config
@@ -432,23 +432,23 @@ mod tests {
     /// give one address two identities.
     #[test]
     fn validate_rejects_ambiguous_identities() {
-        let mut dup = AnalysisConfig::new((1, 1, 1));
+        let mut dup = PtxAnalysisConfig::new((1, 1, 1));
         dup.arrays.push(array("x", 0x1000, 16));
         dup.arrays.push(array("x", 0x2000, 16));
         assert!(dup.validate().is_err());
 
-        let mut overlap = AnalysisConfig::new((1, 1, 1));
+        let mut overlap = PtxAnalysisConfig::new((1, 1, 1));
         overlap.arrays.push(array("a", 0x1000, 16));
         overlap.arrays.push(array("b", 0x1020, 16));
         assert!(overlap.validate().is_err());
 
-        let mut bracketed = AnalysisConfig::new((1, 1, 1));
+        let mut bracketed = PtxAnalysisConfig::new((1, 1, 1));
         bracketed
             .params
             .push(ParamValue::SymFloat("x[0]".to_string()));
         assert!(bracketed.validate().is_err());
 
-        let mut dup_sym = AnalysisConfig::new((1, 1, 1));
+        let mut dup_sym = PtxAnalysisConfig::new((1, 1, 1));
         dup_sym
             .params
             .push(ParamValue::SymFloat("alpha".to_string()));
@@ -463,12 +463,12 @@ mod tests {
     /// are fine (running-max/min seeds).
     #[test]
     fn validate_rejects_nan_float_param() {
-        let mut nan = AnalysisConfig::new((1, 1, 1));
+        let mut nan = PtxAnalysisConfig::new((1, 1, 1));
         nan.params.push(ParamValue::Float(f64::NAN));
         let err = nan.validate().unwrap_err();
         assert!(err.contains("NaN"), "unexpected message: {}", err);
 
-        let mut inf = AnalysisConfig::new((1, 1, 1));
+        let mut inf = PtxAnalysisConfig::new((1, 1, 1));
         inf.params.push(ParamValue::Float(f64::NEG_INFINITY));
         assert_eq!(inf.validate(), Ok(()));
     }
@@ -480,7 +480,7 @@ mod tests {
             value: FieldValue::Int { value, width },
         };
         let config = |fields| {
-            let mut config = AnalysisConfig::new((1, 1, 1));
+            let mut config = PtxAnalysisConfig::new((1, 1, 1));
             config.params.push(ParamValue::Struct(fields));
             config.validate()
         };
@@ -497,13 +497,13 @@ mod tests {
     /// config time rather than per access.
     #[test]
     fn validate_rejects_misaligned_array_base() {
-        let mut misaligned = AnalysisConfig::new((1, 1, 1));
+        let mut misaligned = PtxAnalysisConfig::new((1, 1, 1));
         misaligned.arrays.push(array("in", 2, 4));
         assert!(misaligned.validate().is_err());
 
         // The same base is fine for a 2-byte-element array: natural
         // alignment is relative to the element width, not any fixed size.
-        let mut halves = AnalysisConfig::new((1, 1, 1));
+        let mut halves = PtxAnalysisConfig::new((1, 1, 1));
         halves.arrays.push(ArrayDef {
             name: "in".to_string(),
             base: 2,

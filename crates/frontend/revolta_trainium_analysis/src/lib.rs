@@ -5,6 +5,7 @@ pub mod frontend;
 
 mod eval;
 mod ir;
+mod launch;
 mod lower;
 
 pub use eval::{
@@ -17,4 +18,5 @@ pub use ir::{
     LoweredInstr, LoweredKernel, Memory, Mover, NoReorderId, Origin, Reordering, ScalarOperand,
     ScalarStep, Shape, Tensor, TensorId, TensorRegion,
 };
+pub use launch::TrainiumAnalysisConfig;
 pub use lower::{LowerError, PatternProblem, StatementError, lower_kernel};

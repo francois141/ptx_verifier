@@ -1,7 +1,7 @@
 //! The interpreters behind one interface. Each instruction set's `Frontend` only executes a
-//! kernel's source under a launch into a `KernelExecution`: its outputs and its unchecked event
-//! graph. The steps every ISA shares (`analyze`, `solve` on `dyn Frontend`) then check that graph,
-//! lower the outputs into a `KernelRun`, and check them against a spec by the caller's `Solver`.
+//! kernel's source under its own analysis config into a `KernelExecution`: its outputs and its
+//! unchecked event graph. The steps every ISA shares (`Analyze`) then check that graph, lower
+//! the outputs into a `KernelRun`, and check them against a spec by the caller's `Solver`.
 
 use std::fmt;
 use std::path::Path;
@@ -11,7 +11,7 @@ use revolta_common::logging::info;
 use revolta_common::timing::timed;
 use revolta_expr::lower::Lowering;
 use revolta_graph::{EventGraph, GraphConclusion, GraphReport, check_graph};
-use revolta_ptx_analysis::AnalysisConfig;
+use serde_json::{Map, Value};
 
 use crate::aggregate::decide;
 use crate::solve::solve;
@@ -44,55 +44,102 @@ impl Isa {
         }
     }
 
-    pub fn frontend(self) -> &'static dyn Frontend {
+    /// `Analyze::analyze` by the ISA's frontend under its config of `launch`, a launch file's
+    /// keys after the shared ones (`revolta_common::launch::LaunchFile::config`), which the
+    /// ISA's config's `from_launch` reads, rejecting every key its ISA lacks.
+    pub fn analyze(
+        self,
+        source: &str,
+        kernel: Option<&str>,
+        launch: &Map<String, Value>,
+        solvers: Solvers,
+    ) -> Result<KernelRun, FrontendError> {
         match self {
-            Isa::Ptx => &PtxFrontend,
-            Isa::Amd => &AmdFrontend,
-            Isa::Trainium => &NkiFrontend,
+            Isa::Ptx => {
+                let config =
+                    launched(revolta_ptx_analysis::PtxAnalysisConfig::from_launch(launch))?;
+                PtxFrontend.analyze(source, kernel, config, solvers)
+            }
+            Isa::Amd => {
+                let config =
+                    launched(revolta_amd_analysis::AmdAnalysisConfig::from_launch(launch))?;
+                AmdFrontend.analyze(source, kernel, config, solvers)
+            }
+            Isa::Trainium => {
+                let config = launched(
+                    revolta_trainium_analysis::TrainiumAnalysisConfig::from_launch(launch),
+                )?;
+                NkiFrontend.analyze(source, kernel, config, solvers)
+            }
         }
     }
 }
 
-/// One ISA's interpreter. Launches come in the launch flags' vocabulary (`AnalysisConfig`):
-/// a frontend maps what its ISA has and rejects the rest, never ignoring a setting it lacks.
+fn launched<C>(config: Result<C, String>) -> Result<C, FrontendError> {
+    config.map_err(FrontendError::Launch)
+}
+
+/// One ISA's interpreter, run under its own analysis config.
 pub trait Frontend {
-    /// Run kernel `kernel` of `source`, or the source's default kernel, under `launch`. Checks
-    /// nothing: the graph it returns is checked by the shared `analyze`.
+    type Config;
+
+    /// Run kernel `kernel` of `source`, or the source's default kernel, under `config`. Checks
+    /// nothing: the graph it returns is checked by the shared `Analyze::analyze`.
     fn execute(
         &self,
         source: &str,
         kernel: Option<&str>,
-        launch: AnalysisConfig,
+        config: Self::Config,
     ) -> Result<KernelExecution, FrontendError>;
 }
 
-/// The steps after execution, the same for every ISA, so no frontend can skip or alter them.
-impl dyn Frontend {
+/// The steps after execution, the same for every ISA: the blanket implementation is the only
+/// one, so no frontend can skip or alter them.
+pub trait Analyze: Frontend {
     /// `execute`, then the graph branch's checks over the run's graph and the lowering of its
     /// outputs for the solvers.
-    pub fn analyze(
+    fn analyze(
         &self,
         source: &str,
         kernel: Option<&str>,
-        launch: AnalysisConfig,
+        config: Self::Config,
+        solvers: Solvers,
+    ) -> Result<KernelRun, FrontendError>;
+
+    /// `analyze`, then the run's outputs against `spec` by `solver`.
+    fn solve(
+        &self,
+        source: &str,
+        kernel: Option<&str>,
+        config: Self::Config,
+        spec: &Spec,
+        solver: &Solver,
+    ) -> Result<(KernelRun, Solution), SolveError>;
+}
+
+impl<F: Frontend> Analyze for F {
+    fn analyze(
+        &self,
+        source: &str,
+        kernel: Option<&str>,
+        config: Self::Config,
         solvers: Solvers,
     ) -> Result<KernelRun, FrontendError> {
-        let execution = self.execute(source, kernel, launch)?;
+        let execution = self.execute(source, kernel, config)?;
 
         Ok(KernelRun::check(execution, solvers))
     }
 
-    /// `analyze`, then the run's outputs against `spec` by `solver`.
-    pub fn solve(
+    fn solve(
         &self,
         source: &str,
         kernel: Option<&str>,
-        launch: AnalysisConfig,
+        config: Self::Config,
         spec: &Spec,
         solver: &Solver,
     ) -> Result<(KernelRun, Solution), SolveError> {
         let mut run = self
-            .analyze(source, kernel, launch, Solvers::of(solver))
+            .analyze(source, kernel, config, Solvers::of(solver))
             .map_err(SolveError::Frontend)?;
 
         let solution = run.solve(spec, solver)?;

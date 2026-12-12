@@ -22,7 +22,7 @@ mod types;
 
 pub use aggregate::decide;
 pub use equivalence::{check_equivalence, confirm_differences};
-pub use frontend::Frontend;
+pub use frontend::{Analyze, Frontend};
 pub use solve::{
     DEFAULT_LEAN_NAMESPACE, check_against_spec, claim, domain, prove as prove_challenge,
     state_against_spec,

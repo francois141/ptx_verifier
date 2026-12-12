@@ -4,7 +4,7 @@
 //! kernel parameters are read-only, so nothing can race with them.
 
 use crate::config::{
-    AnalysisConfig, FieldValue, ParamValue, StructField, TensorMapMode, TensorMapValue,
+    FieldValue, ParamValue, PtxAnalysisConfig, StructField, TensorMapMode, TensorMapValue,
 };
 use crate::eval::tensor_map_table::{TensorMapEntry, TensorMapTable};
 use crate::ir::symbols::{ParamId, ParamSlot, SymbolTable};
@@ -27,7 +27,7 @@ pub(in crate::eval) fn struct_bytes(
     index: usize,
     fields: &[StructField],
     slot: ParamSlot,
-    config: &AnalysisConfig,
+    config: &PtxAnalysisConfig,
 ) -> EvalResult<Vec<Option<u8>>> {
     let mut bytes = vec![None; slot.size as usize];
     for field in fields {
@@ -66,7 +66,7 @@ fn param_error(index: usize, message: String) -> EvalError {
     }
 }
 
-fn array_base(config: &AnalysisConfig, name: &str) -> Result<u64, String> {
+fn array_base(config: &PtxAnalysisConfig, name: &str) -> Result<u64, String> {
     config
         .array(name)
         .map(|array| array.base)
@@ -75,7 +75,7 @@ fn array_base(config: &AnalysisConfig, name: &str) -> Result<u64, String> {
 
 /// Every tensor map a struct parameter holds, keyed by its param-space address.
 pub(in crate::eval) fn param_tensor_maps(
-    config: &AnalysisConfig,
+    config: &PtxAnalysisConfig,
     symbols: &SymbolTable,
 ) -> EvalResult<TensorMapTable> {
     let mut table = TensorMapTable::new();

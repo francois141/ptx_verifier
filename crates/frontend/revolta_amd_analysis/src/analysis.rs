@@ -72,6 +72,15 @@ impl AnalysisResult {
     }
 }
 
+/// What one analysis of a kernel runs under: the workgroup launch, the argument buffer at
+/// `launch.kernarg_address` and the arrays in global memory.
+#[derive(Debug, Clone)]
+pub struct AmdAnalysisConfig {
+    pub launch: WorkgroupLaunch,
+    pub kernarg: Vec<u8>,
+    pub arrays: Vec<ArrayDef>,
+}
+
 /// Lower `kernel` and run the selected workgroup under `launch`, with `kernarg` at
 /// `launch.kernarg_address` and `arrays` in global memory.
 pub fn analyze(

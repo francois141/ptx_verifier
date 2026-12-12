@@ -207,6 +207,20 @@ pub fn asserted_shapes(source: &str, name: &str) -> Result<Vec<(String, Vec<u64>
     Ok(shapes)
 }
 
+/// The functions `source` decorates `@nki.jit` on the line before their `def`.
+pub fn jit_functions(source: &str) -> Vec<String> {
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
+
+    lines
+        .windows(2)
+        .filter(|pair| pair[0] == "@nki.jit")
+        .filter_map(|pair| {
+            let (name, _) = pair[1].strip_prefix("def ")?.split_once('(')?;
+            Some(name.trim().to_string())
+        })
+        .collect()
+}
+
 /// The name and extents of `assert name.shape == (extent, ...)` with integer literal extents.
 fn literal_shape(stmt: &Stmt) -> Option<(String, Vec<u64>)> {
     let Stmt::Assert {

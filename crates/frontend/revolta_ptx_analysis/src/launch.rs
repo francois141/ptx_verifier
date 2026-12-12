@@ -1,5 +1,6 @@
-//! The JSON launch file: one kernel launch, written to be read by people
-//! (`revolta solve --config FILE`).
+//! `PtxAnalysisConfig::from_launch`: the PTX keys of a JSON launch file (`revolta solve
+//! --config FILE`), after `revolta_common::launch::LaunchFile` took the keys every ISA shares
+//! (`description`, `kernel`, `spec`, `dims`).
 //!
 //! ```json
 //! {
@@ -28,75 +29,47 @@
 //!   "dims": {"N": 16}
 //! }
 //! ```
-//!
-//! Only `block` is required. `block`, `grid` and `cluster` are a number or one to
-//! three numbers (missing ones are 1); `cta`, the block analyzed (`%ctaid`, by default
-//! the first), likewise, its missing ones 0. A `cluster` of several CTAs is rejected:
-//! Revolta models one CTA per cluster, and the PTX of a kernel launched with
-//! cluster dimensions need not declare them. An array's `kind` is `in`, `out`,
-//! `inout` or `index`; its element size is a `dtype` (`f32`, `bf16`, `u8`,
-//! `e4m3`, ...) or an `elem_width` in bytes, its length a `shape` or a
-//! `len`. Arrays without a `base` (a number or a `"0x..."` string) are laid
-//! out in order from `0x10000`, each starting on the first 64 KiB
-//! boundary after the previous array. A parameter is exactly one of `int`,
-//! `float`, `sym` (a symbolic float), `ptr` (an array's base) or `struct` (a
-//! by-value struct, `.param .b8 name[N]`), bound in declaration order; its
-//! optional `name` is a label for the reader, not checked against the PTX
-//! (whose names are often mangled). A struct field is an `offset` in bytes and
-//! exactly one of `ptr`, an integer type (`u32`, `i64`, `b16`, ...) holding
-//! its value, or `tensor_map`: a host-encoded TMA descriptor (128 bytes), given
-//! by its fields since its encoding is opaque: `array`, `dtype`, `dims`
-//! (innermost first), `strides` (bytes, all dims but the innermost), exactly
-//! one of `box` (a tiled map) and `im2col` (an im2col map: `lower_corner` and
-//! `upper_corner`, one offset per spatial dim innermost first, then
-//! `channels_per_pixel` and `pixels_per_column`), and optionally
-//! `element_strides` (1s), `swizzle` (`none`, `32B`, `64B`, `128B`),
-//! `swizzle_atomicity` (`16B`), `interleave` (`none`) and `fill` (`zero`). Bytes
-//! no field gives read as undefined. `spec` is a `.spec` file the kernel's
-//! outputs are checked against (`revolta solve`), relative to the launch file,
-//! and `dims` the values of its dims. Unknown keys are errors, so a typo cannot
-//! silently fall back to a default.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
+use revolta_common::launch::{self, ArrayKind as LaunchKind, Dims, ParamValue as LaunchParam};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::config::{
-    AnalysisConfig, ArrayDef, ArrayKind, FieldValue, IntWidth, ParamValue, StructField,
+    ArrayDef, ArrayKind, FieldValue, IntWidth, ParamValue, PtxAnalysisConfig, StructField,
     TensorMapMode, TensorMapValue,
 };
+use crate::frontend::ast::ScalarType;
 use crate::ir::tensor_map::{
     Im2colBox, TensorElemType, TensorFillMode, TensorInterleaveLayout, TensorSwizzleAtomicity,
     TensorSwizzleMode,
 };
 
-/// Where the first array without a `base` starts, and the alignment of every such array.
-const ARRAY_ALIGN: u64 = 0x10000;
-
-/// A parsed launch file: the kernel and spec it names (if any) and its configuration.
-#[derive(Debug, Clone)]
-pub struct LaunchFile {
-    pub kernel: Option<String>,
-    pub spec: Option<SpecFile>,
-    pub config: AnalysisConfig,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLaunch {
+    block: Dims,
+    grid: Option<Dims>,
+    cta: Option<Dims>,
+    cluster: Option<Dims>,
+    #[serde(default)]
+    dynamic_shared_bytes: u64,
+    max_instructions: Option<u64>,
+    #[serde(default)]
+    arrays: Vec<launch::Array>,
+    #[serde(default)]
+    params: Vec<launch::Param>,
+    #[serde(default)]
+    globals: BTreeMap<String, i64>,
 }
 
-/// A spec the kernel's outputs are checked against, at the values of its dims.
-#[derive(Debug, Clone)]
-pub struct SpecFile {
-    /// As the launch file wrote it: relative to the launch file's directory.
-    pub path: PathBuf,
-    pub dims: BTreeMap<String, u64>,
-}
+impl PtxAnalysisConfig {
+    /// The validated config of a launch file's PTX keys (see the module docs for the format).
+    pub fn from_launch(launch: &Map<String, Value>) -> Result<Self, String> {
+        let raw: RawLaunch = launch::parse_config(launch)?;
 
-impl LaunchFile {
-    /// Parse and validate a launch file (see the module docs for the format).
-    pub fn from_json(text: &str) -> Result<Self, String> {
-        let raw: RawLaunch = serde_json::from_str(text).map_err(|e| e.to_string())?;
-
-        let mut config = AnalysisConfig::new(raw.block.resolve("block")?);
+        let mut config = PtxAnalysisConfig::new(raw.block.resolve("block")?);
 
         if let Some(grid) = raw.grid {
             config.grid_dim = grid.resolve("grid")?;
@@ -126,18 +99,35 @@ impl LaunchFile {
             config.max_instructions = max;
         }
 
-        config.array_contents = array_contents(&raw.arrays)?;
-        config.float_arrays = raw
-            .arrays
-            .iter()
-            .filter_map(|raw| Some((raw.name.clone(), float_dtype(raw.dtype.as_deref()?)?)))
-            .collect();
-        config.arrays = lay_out_arrays(raw.arrays)?;
+        for array in launch::lay_out(raw.arrays)? {
+            let launch::PlacedArray {
+                name,
+                kind,
+                dtype,
+                elem_width,
+                len,
+                base,
+                contents,
+            } = array;
 
-        for (position, param) in raw.params.into_iter().enumerate() {
-            let param = param
-                .resolve()
-                .map_err(|e| format!("parameter {position}: {e}"))?;
+            if let Some(words) = contents {
+                config.array_contents.push((name.clone(), words));
+            }
+            if let Some(ty) = dtype.as_deref().and_then(float_dtype) {
+                config.float_arrays.push((name.clone(), ty));
+            }
+
+            config.arrays.push(ArrayDef {
+                name,
+                base,
+                elem_width,
+                len,
+                kind: array_kind(kind),
+            });
+        }
+
+        for (position, value) in launch::resolve_params(raw.params)?.into_iter().enumerate() {
+            let param = param(value).map_err(|e| format!("parameter {position}: {e}"))?;
 
             config.params.push(param);
         }
@@ -146,180 +136,21 @@ impl LaunchFile {
 
         config.validate()?;
 
-        let spec = match (raw.spec, raw.dims) {
-            (Some(path), dims) => Some(SpecFile { path, dims }),
-            (None, dims) if dims.is_empty() => None,
-            (None, _) => return Err("`dims` needs a `spec`".into()),
-        };
-
-        Ok(LaunchFile {
-            kernel: raw.kernel,
-            spec,
-            config,
-        })
+        Ok(config)
     }
 }
 
-/// Each `contents` as 32-bit words, an integer in `[-2^31, 2^32)` giving its two's complement.
-fn array_contents(raw_arrays: &[RawArray]) -> Result<Vec<(String, Vec<u32>)>, String> {
-    raw_arrays
-        .iter()
-        .filter_map(|raw| raw.contents.as_ref().map(|contents| (raw, contents)))
-        .map(|(raw, contents)| {
-            if !matches!(raw.kind, RawKind::In | RawKind::Index) {
-                return Err(format!(
-                    "array '{}': only an `in` or `index` array has `contents`",
-                    raw.name
-                ));
-            }
-            let words = contents
-                .iter()
-                .map(|&value| match value {
-                    -0x8000_0000..0 => Ok(value as i32 as u32),
-                    0..=0xffff_ffff => Ok(value as u32),
-                    _ => Err(format!(
-                        "array '{}': {value} is not a 32-bit word",
-                        raw.name
-                    )),
-                })
-                .collect::<Result<_, _>>()?;
-            Ok((raw.name.clone(), words))
-        })
-        .collect()
-}
-
-/// An array without a `base` starts at the first `ARRAY_ALIGN` boundary past
-/// every array before it.
-fn lay_out_arrays(raw_arrays: Vec<RawArray>) -> Result<Vec<ArrayDef>, String> {
-    let mut arrays = Vec::new();
-    let mut next_base = ARRAY_ALIGN;
-
-    for raw in raw_arrays {
-        let name = raw.name.clone();
-
-        let array = raw
-            .resolve(next_base)
-            .map_err(|e| format!("array '{name}': {e}"))?;
-
-        let end = array.base.saturating_add(array.size_bytes());
-        next_base = next_base.max(align_up(end));
-
-        arrays.push(array);
-    }
-
-    Ok(arrays)
-}
-
-fn align_up(address: u64) -> u64 {
-    address.div_ceil(ARRAY_ALIGN).saturating_mul(ARRAY_ALIGN)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawLaunch {
-    #[serde(rename = "description")]
-    _description: Option<String>,
-    kernel: Option<String>,
-    block: RawDims,
-    grid: Option<RawDims>,
-    cta: Option<RawDims>,
-    cluster: Option<RawDims>,
-    #[serde(default)]
-    dynamic_shared_bytes: u64,
-    max_instructions: Option<u64>,
-    #[serde(default)]
-    arrays: Vec<RawArray>,
-    #[serde(default)]
-    params: Vec<RawParam>,
-    #[serde(default)]
-    globals: BTreeMap<String, i64>,
-    spec: Option<PathBuf>,
-    #[serde(default)]
-    dims: BTreeMap<String, u64>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawDims {
-    One(u32),
-    Many(Vec<u32>),
-}
-
-impl RawDims {
-    fn resolve(self, field: &str) -> Result<(u32, u32, u32), String> {
-        self.resolve_with(field, 1)
-    }
-
-    /// A coordinate: its missing dimensions are 0.
-    fn resolve_from_zero(self, field: &str) -> Result<(u32, u32, u32), String> {
-        self.resolve_with(field, 0)
-    }
-
-    fn resolve_with(self, field: &str, missing: u32) -> Result<(u32, u32, u32), String> {
-        let dims = match self {
-            RawDims::One(x) => vec![x],
-            RawDims::Many(dims) => dims,
-        };
-
-        match dims[..] {
-            [x] => Ok((x, missing, missing)),
-            [x, y] => Ok((x, y, missing)),
-            [x, y, z] => Ok((x, y, z)),
-            _ => Err(format!(
-                "`{field}` takes one to three numbers, got {}",
-                dims.len()
-            )),
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawArray {
-    name: String,
-    kind: RawKind,
-    dtype: Option<String>,
-    elem_width: Option<u64>,
-    shape: Option<Vec<u64>>,
-    len: Option<u64>,
-    base: Option<RawAddress>,
-    contents: Option<Vec<i64>>,
-}
-
-impl RawArray {
-    fn resolve(self, default_base: u64) -> Result<ArrayDef, String> {
-        let elem_width = match (self.dtype, self.elem_width) {
-            (Some(dtype), None) => {
-                dtype_width(&dtype).ok_or_else(|| format!("unknown dtype '{dtype}'"))?
-            }
-            (None, Some(width)) => width,
-            _ => return Err("give exactly one of `dtype` and `elem_width`".into()),
-        };
-
-        let len = match (self.shape, self.len) {
-            (Some(shape), None) => element_count(&shape)?,
-            (None, Some(len)) => len,
-            _ => return Err("give exactly one of `shape` and `len`".into()),
-        };
-
-        let base = match self.base {
-            Some(base) => base.resolve()?,
-            None => default_base,
-        };
-
-        Ok(ArrayDef {
-            name: self.name,
-            base,
-            elem_width,
-            len,
-            kind: self.kind.into(),
-        })
+fn array_kind(kind: LaunchKind) -> ArrayKind {
+    match kind {
+        LaunchKind::In => ArrayKind::Input,
+        LaunchKind::Out => ArrayKind::Output,
+        LaunchKind::Inout => ArrayKind::InputOutput,
+        LaunchKind::Index => ArrayKind::IndexInput,
     }
 }
 
 /// The float type a `dtype` names, if any.
-fn float_dtype(dtype: &str) -> Option<crate::frontend::ast::ScalarType> {
-    use crate::frontend::ast::ScalarType;
+fn float_dtype(dtype: &str) -> Option<ScalarType> {
     match dtype {
         "f16" | "fp16" => Some(ScalarType::F16),
         "bf16" => Some(ScalarType::Bf16),
@@ -329,98 +160,22 @@ fn float_dtype(dtype: &str) -> Option<crate::frontend::ast::ScalarType> {
     }
 }
 
-fn element_count(shape: &[u64]) -> Result<u64, String> {
-    let mut count: u64 = 1;
+fn param(value: LaunchParam) -> Result<ParamValue, String> {
+    match value {
+        LaunchParam::Int(value) => Ok(ParamValue::Int(value)),
+        LaunchParam::Float(value) => Ok(ParamValue::Float(value)),
+        LaunchParam::Sym(name) => Ok(ParamValue::SymFloat(name)),
+        LaunchParam::Ptr(array) => Ok(ParamValue::ArrayPtr(array)),
+        LaunchParam::Struct(fields) => {
+            let fields: Vec<RawField> =
+                serde_json::from_value(fields).map_err(|e| format!("`struct`: {e}"))?;
 
-    for &dim in shape {
-        count = count
-            .checked_mul(dim)
-            .ok_or("`shape` has more elements than fit in u64")?;
-    }
+            let fields = fields
+                .into_iter()
+                .map(RawField::resolve)
+                .collect::<Result<_, _>>()?;
 
-    Ok(count)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum RawKind {
-    In,
-    Out,
-    Inout,
-    Index,
-}
-
-impl From<RawKind> for ArrayKind {
-    fn from(kind: RawKind) -> Self {
-        match kind {
-            RawKind::In => ArrayKind::Input,
-            RawKind::Out => ArrayKind::Output,
-            RawKind::Inout => ArrayKind::InputOutput,
-            RawKind::Index => ArrayKind::IndexInput,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawAddress {
-    Number(u64),
-    Text(String),
-}
-
-impl RawAddress {
-    fn resolve(self) -> Result<u64, String> {
-        match self {
-            RawAddress::Number(address) => Ok(address),
-            RawAddress::Text(text) => text
-                .strip_prefix("0x")
-                .and_then(|hex| u64::from_str_radix(hex, 16).ok())
-                .ok_or_else(|| format!("`base` '{text}' is not a 0x-prefixed hex number")),
-        }
-    }
-}
-
-/// Bytes per element of a PTX (`f32`, `b16`), Triton (`fp32`) or fp8 (`e4m3`) type name.
-fn dtype_width(dtype: &str) -> Option<u64> {
-    match dtype {
-        "b8" | "s8" | "u8" | "i8" | "e4m3" | "e5m2" | "fp8" => Some(1),
-        "b16" | "s16" | "u16" | "i16" | "f16" | "fp16" | "bf16" => Some(2),
-        "b32" | "s32" | "u32" | "i32" | "f32" | "fp32" | "tf32" => Some(4),
-        "b64" | "s64" | "u64" | "i64" | "f64" | "fp64" => Some(8),
-        _ => None,
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawParam {
-    #[serde(rename = "name")]
-    _name: Option<String>,
-    int: Option<i64>,
-    float: Option<f64>,
-    sym: Option<String>,
-    ptr: Option<String>,
-    #[serde(rename = "struct")]
-    fields: Option<Vec<RawField>>,
-}
-
-impl RawParam {
-    fn resolve(self) -> Result<ParamValue, String> {
-        match (self.int, self.float, self.sym, self.ptr, self.fields) {
-            (Some(value), None, None, None, None) => Ok(ParamValue::Int(value)),
-            (None, Some(value), None, None, None) => Ok(ParamValue::Float(value)),
-            (None, None, Some(name), None, None) => Ok(ParamValue::SymFloat(name)),
-            (None, None, None, Some(array), None) => Ok(ParamValue::ArrayPtr(array)),
-            (None, None, None, None, Some(raw_fields)) => {
-                let mut fields = Vec::new();
-
-                for field in raw_fields {
-                    fields.push(field.resolve()?);
-                }
-
-                Ok(ParamValue::Struct(fields))
-            }
-            _ => Err("give exactly one of `int`, `float`, `sym`, `ptr` and `struct`".into()),
+            Ok(ParamValue::Struct(fields))
         }
     }
 }
@@ -641,11 +396,18 @@ fn tensor_elem_type(dtype: &str) -> Result<TensorElemType, String> {
 
 #[cfg(test)]
 mod tests {
+    use revolta_common::launch::LaunchFile;
+
     use super::*;
+
+    /// The PTX config of the launch file `text`.
+    fn config(text: &str) -> Result<PtxAnalysisConfig, String> {
+        PtxAnalysisConfig::from_launch(&LaunchFile::from_json(text)?.config)
+    }
 
     #[test]
     fn reads_the_documented_example() {
-        let launch = LaunchFile::from_json(
+        let config = config(
             r#"{
                 "description": "out = x + y",
                 "kernel": "add_kernel",
@@ -661,10 +423,6 @@ mod tests {
             }"#,
         )
         .unwrap();
-
-        assert_eq!(launch.kernel.as_deref(), Some("add_kernel"));
-
-        let config = &launch.config;
 
         assert_eq!(
             (config.block_dim, config.grid_dim),
@@ -697,11 +455,12 @@ mod tests {
         ));
 
         assert_eq!(config.global_values, [("G".to_string(), 3)]);
+        assert_eq!(config.float_arrays.len(), 2);
     }
 
     #[test]
     fn reads_a_struct_parameter() {
-        let launch = LaunchFile::from_json(
+        let config = config(
             r#"{"block": 1, "arrays": [{"name": "a", "kind": "in", "dtype": "f32", "len": 4}],
                 "params": [{"name": "g", "struct": [
                     {"name": "a.ptr", "offset": 0, "ptr": "a"},
@@ -711,8 +470,8 @@ mod tests {
         )
         .unwrap();
 
-        let ParamValue::Struct(fields) = &launch.config.params[0] else {
-            panic!("not a struct: {:?}", launch.config.params[0]);
+        let ParamValue::Struct(fields) = &config.params[0] else {
+            panic!("not a struct: {:?}", config.params[0]);
         };
 
         assert!(matches!(&fields[0].value, FieldValue::ArrayPtr(a) if a == "a"));
@@ -733,7 +492,7 @@ mod tests {
             }
         ));
 
-        let error = |text: &str| LaunchFile::from_json(text).unwrap_err();
+        let error = |text: &str| super::tests::config(text).unwrap_err();
 
         assert!(
             error(r#"{"block": 1, "params": [{"struct": [{"offset": 0, "u33": 1}]}]}"#)
@@ -753,7 +512,7 @@ mod tests {
 
     #[test]
     fn reads_a_tensor_map_field() {
-        let launch = LaunchFile::from_json(
+        let config = config(
             r#"{"block": 1, "arrays": [{"name": "a", "kind": "in", "dtype": "bf16", "len": 4096}],
                 "params": [{"struct": [{"offset": 64, "tensor_map": {
                     "array": "a", "dtype": "bf16", "dims": [64, 64], "strides": [128],
@@ -761,7 +520,7 @@ mod tests {
         )
         .unwrap();
 
-        let ParamValue::Struct(fields) = &launch.config.params[0] else {
+        let ParamValue::Struct(fields) = &config.params[0] else {
             panic!("not a struct");
         };
 
@@ -778,7 +537,7 @@ mod tests {
 
         assert_eq!(map.fill, TensorFillMode::Zero);
 
-        let error = LaunchFile::from_json(
+        let error = super::tests::config(
             r#"{"block": 1, "params": [{"struct": [{"offset": 0, "tensor_map": {
                 "array": "a", "dtype": "bf16", "dims": [8], "strides": [], "box": [8],
                 "swizzle": "256B"}}]}]}"#,
@@ -804,9 +563,9 @@ mod tests {
         let im2col = r#""im2col": {"lower_corner": [-1, 0], "upper_corner": [-1, -2],
                         "channels_per_pixel": 32, "pixels_per_column": 16}"#;
 
-        let launch = LaunchFile::from_json(&map(im2col)).unwrap();
+        let config = config(&map(im2col)).unwrap();
 
-        let ParamValue::Struct(fields) = &launch.config.params[0] else {
+        let ParamValue::Struct(fields) = &config.params[0] else {
             panic!("not a struct");
         };
 
@@ -824,7 +583,7 @@ mod tests {
             })
         );
 
-        let error = |shape: &str| LaunchFile::from_json(&map(shape)).unwrap_err();
+        let error = |shape: &str| super::tests::config(&map(shape)).unwrap_err();
 
         let both = format!(r#""box": [32, 16], {im2col}"#);
         assert!(error(&both).contains("give exactly one of `box` and `im2col`"));
@@ -837,13 +596,13 @@ mod tests {
 
     #[test]
     fn rejects_ambiguous_or_misspelled_entries() {
-        let error = |text: &str| LaunchFile::from_json(text).unwrap_err();
+        let error = |text: &str| config(text).unwrap_err();
 
         assert!(error(r#"{"block": 32, "grids": 2}"#).contains("unknown field `grids`"));
         assert!(error(r#"{"block": 32, "cluster": [2, 1, 1]}"#).contains("one CTA per cluster"));
-        assert!(LaunchFile::from_json(r#"{"block": 32, "cluster": [1, 1, 1]}"#).is_ok());
-        let launch = LaunchFile::from_json(r#"{"block": 32, "grid": [4, 2], "cta": [3, 1]}"#);
-        assert_eq!(launch.unwrap().config.cta, (3, 1, 0));
+        assert!(config(r#"{"block": 32, "cluster": [1, 1, 1]}"#).is_ok());
+        let analyzed = config(r#"{"block": 32, "grid": [4, 2], "cta": [3, 1]}"#);
+        assert_eq!(analyzed.unwrap().cta, (3, 1, 0));
         assert!(error(r#"{"block": 32, "grid": 4, "cta": 4}"#).contains("outside the grid"));
 
         assert!(
@@ -856,9 +615,6 @@ mod tests {
         )
         .contains("array 'a': give exactly one of `dtype` and `elem_width`"));
 
-        assert!(error(r#"{"block": 32, "arrays": [{"name": "a", "kind": "in", "dtype": "f33", "len": 1}]}"#)
-            .contains("unknown dtype 'f33'"));
-
         assert!(error(r#"{"block": [1, 2, 3, 4]}"#).contains("`block` takes one to three numbers"));
     }
 
@@ -869,6 +625,6 @@ mod tests {
             {"name": "b", "kind": "out", "dtype": "f32", "len": 64, "base": 65600}
         ]}"#;
 
-        assert!(LaunchFile::from_json(overlapping).is_err());
+        assert!(config(overlapping).is_err());
     }
 }

@@ -16,7 +16,6 @@ class Fixture:
     """A pre-compiled PTX file paired with its specification text."""
 
     ptx_path: Path
-    ptx: str
     spec: str
 
 
@@ -26,6 +25,5 @@ def load_fixture(stem: str) -> Fixture:
     spec_path = SPECS_DIR / f"{stem}.spec"
     return Fixture(
         ptx_path=ptx_path,
-        ptx=ptx_path.read_text(encoding="utf-8"),
         spec=spec_path.read_text(encoding="utf-8"),
     )

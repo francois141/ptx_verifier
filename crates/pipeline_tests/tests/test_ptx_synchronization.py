@@ -1,10 +1,9 @@
 """End-to-end PTX shared-memory synchronization and race-detection tests.
 
 Checks that the event-graph verifier accepts barrier-ordered shared exchanges and
-rejects unsynchronized cross-thread accesses in both `analyze` and `solve`.
+rejects unsynchronized cross-thread accesses, with and without a spec to check.
 """
 
-import pytest
 import revolta
 
 from pipeline_test_support import build_config, load_fixture
@@ -19,12 +18,12 @@ def test_shared_reverse_with_barrier_accepted():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("x", 4, n, revolta.ArrayKind.Input),
-            ("y", 4, n, revolta.ArrayKind.Output),
+            ("x", "in", n),
+            ("y", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("x"),
-            revolta.Param.array_ptr("y"),
+            {"ptr": "x"},
+            {"ptr": "y"},
         ],
     )
 
@@ -48,20 +47,17 @@ def test_shared_reverse_without_barrier_rejected_as_race():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("x", 4, n, revolta.ArrayKind.Input),
-            ("y", 4, n, revolta.ArrayKind.Output),
+            ("x", "in", n),
+            ("y", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("x"),
-            revolta.Param.array_ptr("y"),
+            {"ptr": "x"},
+            {"ptr": "y"},
         ],
     )
 
-    # `analyze` surfaces graph failures by raising `DataRaceError`.
-    with pytest.raises(revolta.DataRaceError):
-        revolta.analyze(fixture.ptx, config, kernel="shared_reverse_racy")
-
-    # `solve` returns graph failures as data (`race_verified=False`, verdict `REJECT`).
+    # `solve` returns the graph failure as data (`race_verified=False`, verdict `REJECT`);
+    # without a spec it could not, as the racing read leaves an output undefined.
     solved = revolta.solve(
         fixture.ptx_path,
         config=config,
@@ -81,18 +77,18 @@ def test_shared_write_write_before_barrier_rejected():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("x", 4, n, revolta.ArrayKind.Input),
-            ("y", 4, n, revolta.ArrayKind.Output),
+            ("x", "in", n),
+            ("y", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("x"),
-            revolta.Param.array_ptr("y"),
+            {"ptr": "x"},
+            {"ptr": "y"},
         ],
     )
 
     # A barrier after both writes orders writes before reads, not write 0 vs. write 1.
-    with pytest.raises(revolta.DataRaceError):
-        revolta.analyze(fixture.ptx, config, kernel="shared_write_write_racy")
+    analyzed = revolta.solve(fixture.ptx_path, config, kernel="shared_write_write_racy")
+    assert analyzed.race_verified is False
 
 
 # Test that `mbarrier` + `cp.async.bulk` passes when `expect_tx` precedes `arrive`
@@ -105,12 +101,12 @@ def test_mbarrier_async_copy_prefix_ordering():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("src", 4, m, revolta.ArrayKind.Input),
-            ("out", 4, n, revolta.ArrayKind.Output),
+            ("src", "in", m),
+            ("out", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("src"),
-            revolta.Param.array_ptr("out"),
+            {"ptr": "src"},
+            {"ptr": "out"},
         ],
     )
 

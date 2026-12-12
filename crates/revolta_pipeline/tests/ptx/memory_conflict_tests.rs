@@ -6,7 +6,7 @@ use crate::common;
 use revolta_graph::{AccessMode, AsyncOpKind, Space};
 use revolta_graph::{ByteLocation, ConflictKind, Location};
 use revolta_ptx_analysis::{
-    AnalysisConfig, ArrayDef, ArrayKind, FieldValue, ParamValue, StructField, TensorElemType,
+    ArrayDef, ArrayKind, FieldValue, ParamValue, PtxAnalysisConfig, StructField, TensorElemType,
     TensorFillMode, TensorInterleaveLayout, TensorMapMode, TensorMapValue, TensorSwizzleAtomicity,
     TensorSwizzleMode,
 };
@@ -23,7 +23,7 @@ struct Witness {
 }
 
 /// Every racing pair on a byte for `module`'s execution; panics if the stage did not fail.
-fn conflicts(module: &Ptx, config: AnalysisConfig) -> Vec<Witness> {
+fn conflicts(module: &Ptx, config: PtxAnalysisConfig) -> Vec<Witness> {
     let checked = check(module, None, config);
     let graph = &checked.analysis.graph;
     let witnesses: Vec<Witness> = checked
@@ -67,7 +67,7 @@ use AccessMode::{Read, Write};
 fn test_shared_write_write_race() {
     let ws = conflicts(
         &ptx!(parse "check_failure/shared_write_write_race"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     assert_any(&ws, "a write-write pair of threads 0 and 1", |w| {
         w.kind == ConflictKind::WriteWrite
@@ -132,7 +132,7 @@ fn test_exited_writer_unordered_by_bar_warp_sync() {
 fn test_exited_reader_unordered_by_bar_warp_sync() {
     let ws = conflicts(
         &ptx!(parse "check_failure/exited_reader_unordered_by_bar_warp_sync"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     assert_any(&ws, "lane 0's write unordered with lane 1's read", |w| {
         w.kind == ConflictKind::ReadWrite
@@ -149,7 +149,7 @@ fn test_exited_reader_unordered_by_bar_warp_sync() {
 fn test_same_write_read_without_the_wait_still_races() {
     let ws = conflicts(
         &ptx!(parse "check_failure/same_write_read_without_the_wait_still_races"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     assert_any(
         &ws,
@@ -281,7 +281,7 @@ fn test_cp_async_post_wait_cross_thread_read_without_sync_is_data_race() {
 fn test_cp_async_bulk_tensor_read_without_waiting_is_an_inflight_hazard() {
     let module =
         ptx!(parse "check_failure/cp_async_bulk_tensor_read_without_waiting_is_an_inflight_hazard");
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -369,7 +369,7 @@ fn test_shfl_sync_is_not_a_memory_barrier() {
 /// collective that waits for every lane but orders no memory access.
 #[test]
 fn test_tcgen05_alloc_orders_lanes_plain_accesses() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -397,7 +397,7 @@ fn test_tcgen05_alloc_orders_lanes_plain_accesses() {
 fn test_tcgen05_alloc_does_not_publish_its_address_write() {
     let ws = conflicts(
         &ptx!(parse "check_failure/tcgen05_alloc_address_read_without_bar_warp_sync"),
-        AnalysisConfig::new((32, 1, 1)),
+        PtxAnalysisConfig::new((32, 1, 1)),
     );
     let readers: Vec<u32> = ws
         .iter()
@@ -481,7 +481,7 @@ fn test_clusterlaunchcontrol_response_read_without_waiting_is_an_inflight_hazard
         &ptx!(
             parse "check_failure/clusterlaunchcontrol_response_read_without_waiting_is_an_inflight_hazard"
         ),
-        AnalysisConfig::new((64, 1, 1)),
+        PtxAnalysisConfig::new((64, 1, 1)),
     );
     assert_any(&ws, "thread 32's read and the response write", |w| {
         w.earlier == Side::effect(0, Write, AsyncOpKind::ClcResponse) && w.later.thread == 32
@@ -489,8 +489,8 @@ fn test_clusterlaunchcontrol_response_read_without_waiting_is_an_inflight_hazard
 }
 
 /// Two warps; thread 0 stages `scale[0]` in shared `meta`, which thread 32 reads.
-fn staged_meta_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((64, 1, 1));
+fn staged_meta_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((64, 1, 1));
     let array = |name: &str, base, len, kind| ArrayDef {
         name: name.to_string(),
         base,
@@ -551,7 +551,7 @@ fn test_tcgen05_commit_does_not_release_the_threads_earlier_store() {
 /// store and load of it, so `out[0]` need not read back 42.
 #[test]
 fn test_mbarrier_init_write_races_plain_store_load() {
-    let mut config = AnalysisConfig::new((2, 1, 1));
+    let mut config = PtxAnalysisConfig::new((2, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -584,7 +584,7 @@ fn test_mbarrier_init_write_races_plain_store_load() {
 fn test_tensormap_replace_write_write_race() {
     let ws = conflicts(
         &ptx!(parse "check_failure/tensormap_replace_write_write_race"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     assert_any(&ws, "a write-write pair of threads 0 and 1", |w| {
         w.kind == ConflictKind::WriteWrite
@@ -600,7 +600,7 @@ fn test_tensormap_replace_write_write_race() {
 fn test_cp_fenceproxy_races_another_warps_replace() {
     let ws = conflicts(
         &ptx!(parse "check_failure/cp_fenceproxy_races_another_warps_replace"),
-        AnalysisConfig::new((64, 1, 1)),
+        PtxAnalysisConfig::new((64, 1, 1)),
     );
     assert_any(&ws, "thread 32's replace, then the copy's read", |w| {
         w.kind == ConflictKind::WriteRead
@@ -618,8 +618,8 @@ fn test_cp_fenceproxy_races_another_warps_replace() {
 
 /// `tma_param_tensor_maps`'s launch: an 8x8 f32 `in` and `out`, their tensor
 /// maps (8x4 boxes) at bytes 0 and 128 of the struct parameter.
-fn tma_param_tensor_maps_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+fn tma_param_tensor_maps_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -682,7 +682,7 @@ fn test_tma_store_tile_reuse_before_its_read_completes_races() {
 /// waits on the object (mbarrier effects on its bytes), which nothing orders before it.
 #[test]
 fn test_mbarrier_inval_races_another_threads_wait() {
-    let mut config = AnalysisConfig::new((64, 1, 1));
+    let mut config = PtxAnalysisConfig::new((64, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,

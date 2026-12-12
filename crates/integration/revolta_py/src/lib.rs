@@ -14,17 +14,12 @@ mod nki;
 mod prove;
 mod solve;
 
-use config::{ArrayDefPy, ArrayKindPy, ConfigPy, ParamPy};
 use error::{DataRaceError, DeadlockError, RevoltaError};
 
 #[pymodule]
 fn revolta(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     logging::install();
 
-    m.add_class::<ConfigPy>()?;
-    m.add_class::<ArrayDefPy>()?;
-    m.add_class::<ArrayKindPy>()?;
-    m.add_class::<ParamPy>()?;
     m.add_class::<solve::SolveResultPy>()?;
     m.add_class::<extract::LeanExtractionPy>()?;
     m.add_class::<prove::LeanCheckPy>()?;

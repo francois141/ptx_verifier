@@ -10,6 +10,7 @@ logging = ["revolta_common/logging"]  # Full logging when enabled
 
 [dependencies]
 rug.workspace = true
+serde_json.workspace = true
 revolta_amd_analysis.workspace = true
 revolta_common.workspace = true
 revolta_equivalence.workspace = true

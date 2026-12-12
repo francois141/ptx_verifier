@@ -8,8 +8,8 @@ use crate::common;
 use revolta_equivalence::check_output_equivalence;
 use revolta_graph::{Deadlock, GraphConclusion};
 use revolta_ptx_analysis::{
-    AnalysisConfig, AnalysisError, ArrayDef, ArrayKind, ClcMisuse, ClusterBarrierMisuse, EvalError,
-    LowerError, ParamValue, ThreadId, TmaMisuse,
+    AnalysisError, ArrayDef, ArrayKind, ClcMisuse, ClusterBarrierMisuse, EvalError, LowerError,
+    ParamValue, PtxAnalysisConfig, ThreadId, TmaMisuse,
 };
 
 use common::*;
@@ -18,7 +18,7 @@ use common::*;
 /// (thread 0 issues it, D in a fresh 512-column allocation). The variants
 /// differ only in the `idesc`, the descriptors, `.ws`, and D's offset.
 fn run_tcgen05_mma(src: &str) -> Result<Completed, AnalysisError> {
-    run_kernel(&parse(src), None, AnalysisConfig::new((32, 1, 1)))
+    run_kernel(&parse(src), None, PtxAnalysisConfig::new((32, 1, 1)))
 }
 
 /// Assert `result` is an `InvalidEncoding` whose message contains `needle`.
@@ -33,7 +33,7 @@ fn expect_invalid_encoding(result: Result<Completed, AnalysisError>, needle: &st
 }
 
 fn expect_invalid_instruction(module: &Ptx, needle: &str) {
-    match run_kernel(module, None, AnalysisConfig::new((32, 1, 1))) {
+    match run_kernel(module, None, PtxAnalysisConfig::new((32, 1, 1))) {
         Err(AnalysisError::Lower(LowerError::InvalidInstruction { reason, .. })) => {
             assert!(reason.contains(needle), "expected {needle:?} in: {reason}");
         }
@@ -44,7 +44,7 @@ fn expect_invalid_instruction(module: &Ptx, needle: &str) {
 
 /// A never-written shared byte reads `Undefined`, and the run fails once that value reaches
 /// output `out[index]`, however deeply nested.
-fn expect_undefined_output(module: &Ptx, config: AnalysisConfig, index: u64) {
+fn expect_undefined_output(module: &Ptx, config: PtxAnalysisConfig, index: u64) {
     match run_kernel(module, None, config) {
         Err(AnalysisError::Eval(EvalError::UndefinedOutput { array, index: at })) => {
             assert_eq!((array.as_str(), at), ("out", index), "the undefined output");
@@ -94,7 +94,7 @@ fn test_extern_only_shared_placement_and_bounds() {
 
 /// The trace generator's deadlock for `module` on `threads` threads.
 fn deadlock(module: &Ptx, threads: u32) -> Deadlock {
-    let checked = check(module, None, AnalysisConfig::new((threads, 1, 1)));
+    let checked = check(module, None, PtxAnalysisConfig::new((threads, 1, 1)));
     checked.report.deadlock().unwrap_or_else(|| {
         panic!(
             "expected a deadlock, got the terminal state {:?}",
@@ -160,7 +160,7 @@ fn test_mbarrier_wait_never_satisfied_deadlocks() {
 #[test]
 fn test_bar_arrive_twice_before_the_barrier_fires() {
     let module = ptx!(parse "execution_error/bar_arrive_twice_before_the_barrier_fires");
-    let err = run_kernel(&module, None, AnalysisConfig::new((64, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((64, 1, 1))).unwrap_err();
     assert!(
         matches!(
             &err,
@@ -178,7 +178,7 @@ fn test_bar_arrive_twice_before_the_barrier_fires() {
 #[test]
 fn test_half_warps_count_as_whole_warps_at_a_counted_barrier() {
     let module = ptx!(parse "execution_error/half_warps_count_as_whole_warps_at_a_counted_barrier");
-    let mut config = AnalysisConfig::new((64, 1, 1));
+    let mut config = PtxAnalysisConfig::new((64, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -200,7 +200,7 @@ fn test_half_warps_count_as_whole_warps_at_a_counted_barrier() {
 /// Assert running `module` on 64 threads aborts with a barrier mismatch whose reason contains
 /// `needle`, and that the graph branch concludes it inconclusive.
 fn expect_inconclusive_barrier_mismatch(module: &Ptx, needle: &str) {
-    match run_kernel(module, None, AnalysisConfig::new((64, 1, 1))) {
+    match run_kernel(module, None, PtxAnalysisConfig::new((64, 1, 1))) {
         Err(AnalysisError::Eval(EvalError::BarrierMismatch { reason, .. })) => {
             assert!(reason.contains(needle), "expected {needle:?} in: {reason}");
             assert!(
@@ -211,7 +211,7 @@ fn expect_inconclusive_barrier_mismatch(module: &Ptx, needle: &str) {
         Err(other) => panic!("expected a barrier mismatch ({needle}), got: {other}"),
         Ok(_) => panic!("expected a barrier mismatch ({needle}), got Ok"),
     }
-    let conclusion = check(module, None, AnalysisConfig::new((64, 1, 1)))
+    let conclusion = check(module, None, PtxAnalysisConfig::new((64, 1, 1)))
         .report
         .conclusion();
     assert!(
@@ -280,7 +280,7 @@ fn test_mbarrier_relaxed_semantics_rejected() {
         ),
     ] {
         let module = parse(&src);
-        let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+        let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
         match &err {
             AnalysisError::Lower(LowerError::UnsupportedInstruction { instruction, .. }) => {
                 assert_eq!(instruction, expect, "wrong instruction name for {}", form);
@@ -347,7 +347,7 @@ fn test_bar_and_barrier_reject_a_missing_operation() {
             ptx_case!("execution_error/bar_and_barrier_reject_a_missing_operation_barrier"),
         ),
     ] {
-        let err = run_kernel(&parse(&src), None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+        let err = run_kernel(&parse(&src), None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
         match &err {
             AnalysisError::Lower(LowerError::UnsupportedInstruction {
                 instruction,
@@ -369,7 +369,7 @@ fn test_bar_and_barrier_reject_a_missing_operation() {
 /// A register `nCols` is checked like an immediate one.
 #[test]
 fn test_tcgen05_alloc_rejects_an_invalid_register_size() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -405,7 +405,7 @@ fn test_tcgen05_alloc_rejects_invalid_sizes_and_order() {
             "execution_error/tcgen05_alloc_rejects_invalid_sizes_and_order_16"
         )),
         None,
-        AnalysisConfig::new((32, 1, 1)),
+        PtxAnalysisConfig::new((32, 1, 1)),
     )
     .unwrap_err();
     assert!(
@@ -420,7 +420,7 @@ fn test_tcgen05_alloc_rejects_invalid_sizes_and_order() {
             "execution_error/tcgen05_alloc_rejects_invalid_sizes_and_order_32_then_64"
         )),
         None,
-        AnalysisConfig::new((32, 1, 1)),
+        PtxAnalysisConfig::new((32, 1, 1)),
     )
     .unwrap_err();
     assert!(
@@ -445,7 +445,7 @@ fn test_tcgen05_exclusive_alloc_and_dealloc_are_not_implemented() {
         ptx!("execution_error/tcgen05_exclusive_alloc_and_dealloc_are_not_implemented_alloc"),
         ptx!("execution_error/tcgen05_exclusive_alloc_and_dealloc_are_not_implemented_dealloc"),
     ] {
-        let err = run_kernel(&parse(&src), None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+        let err = run_kernel(&parse(&src), None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
         match &err {
             AnalysisError::Lower(LowerError::UnsupportedInstruction { reason, .. }) => {
                 let reason = reason.as_deref().unwrap_or("");
@@ -467,7 +467,7 @@ fn test_tcgen05_access_past_an_allocation_into_an_adjacent_one_is_rejected() {
     let module = parse(&ptx!(
         "execution_error/tcgen05_access_past_an_allocation_into_an_adjacent_one_is_rejected"
     ));
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -487,7 +487,7 @@ fn test_tcgen05_access_past_an_allocation_into_an_adjacent_one_is_rejected() {
 #[test]
 fn test_tcgen05_st_rejects_wrong_quadrant_address() {
     let module = ptx!(parse "execution_error/tcgen05_st_rejects_wrong_quadrant_address");
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     match &err {
         AnalysisError::Eval(EvalError::Tcgen05LaneRestrictionViolation {
             lane_base,
@@ -506,7 +506,7 @@ fn test_tcgen05_st_rejects_wrong_quadrant_address() {
 #[test]
 fn test_cp_fenceproxy_by_one_lane_of_a_warp_is_rejected() {
     let module = ptx!(parse "execution_error/cp_fenceproxy_by_one_lane_of_a_warp_is_rejected");
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -546,7 +546,7 @@ fn test_cp_fenceproxy_by_one_lane_of_a_warp_is_rejected() {
 fn test_cp_async_bulk_tensor_rejects_an_incomplete_tensor_map() {
     let module =
         ptx!(parse "execution_error/cp_async_bulk_tensor_rejects_an_incomplete_tensor_map");
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "in".to_string(),
         base: 0x10000,
@@ -621,7 +621,7 @@ fn test_tma_im2col_offset_out_of_range_is_rejected() {
 #[test]
 fn test_tcgen05_mma_disable_output_lane_skips_the_write() {
     let module = ptx!(parse "execution_error/tcgen05_mma_disable_output_lane_skips_the_write");
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -651,7 +651,7 @@ fn test_tcgen05_mma_disable_output_lane_skips_the_write() {
 #[test]
 fn test_tcgen05_mma_rejects_unmodeled_kind() {
     let module = ptx!(parse "execution_error/tcgen05_mma_rejects_unmodeled_kind");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     match &err {
         AnalysisError::Lower(LowerError::UnsupportedInstruction {
             instruction,
@@ -676,7 +676,7 @@ fn test_tcgen05_mma_rejects_unmodeled_kind() {
 #[test]
 fn test_tcgen05_mma_rejects_unmodeled_idesc_fields() {
     let module = ptx!(parse "execution_error/tcgen05_mma_rejects_unmodeled_idesc_fields");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     match &err {
         AnalysisError::Eval(EvalError::Unsupported { what, .. }) => {
             assert!(
@@ -695,7 +695,7 @@ fn test_tcgen05_mma_rejects_unmodeled_idesc_fields() {
 #[test]
 fn test_tcgen05_mma_rejects_k_dimension_bit() {
     let module = ptx!(parse "execution_error/tcgen05_mma_rejects_k_dimension_bit");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     match &err {
         AnalysisError::Eval(EvalError::Unsupported { what, .. }) => {
             assert!(
@@ -840,7 +840,7 @@ fn test_tcgen05_mma_rejects_invalid_layout_combinations() {
 /// unimplemented.
 #[test]
 fn test_membar_levels() {
-    let analyze = |src: String| run_kernel(&parse(&src), None, AnalysisConfig::new((1, 1, 1)));
+    let analyze = |src: String| run_kernel(&parse(&src), None, PtxAnalysisConfig::new((1, 1, 1)));
     for (level, src) in [
         (".cluster", ptx!("execution_error/membar_levels_cluster")),
         (".gpu", ptx!("execution_error/membar_levels_gpu")),
@@ -873,7 +873,7 @@ fn test_membar_levels() {
 #[test]
 fn test_mbarrier_init_of_live_object_is_rejected() {
     let module = ptx!(parse "execution_error/mbarrier_init_of_live_object_is_rejected");
-    match run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))) {
+    match run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))) {
         Err(AnalysisError::Eval(EvalError::MbarrierReinit {
             thread: ThreadId(0),
             addr: 0,
@@ -889,7 +889,7 @@ fn test_mbarrier_init_of_live_object_is_rejected() {
 #[test]
 fn test_activemask_is_not_implemented() {
     let module = parse(&ptx!("execution_error/activemask_is_not_implemented"));
-    match run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))) {
+    match run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))) {
         Err(AnalysisError::Lower(LowerError::UnsupportedInstruction { reason, .. })) => {
             let reason = reason.unwrap_or_default();
             assert!(
@@ -906,7 +906,7 @@ fn test_activemask_is_not_implemented() {
 #[test]
 fn test_wgmma_is_not_supported() {
     let module = parse(&ptx!("execution_error/wgmma_is_not_supported"));
-    match run_kernel(&module, None, AnalysisConfig::new((128, 1, 1))) {
+    match run_kernel(&module, None, PtxAnalysisConfig::new((128, 1, 1))) {
         Err(AnalysisError::Lower(LowerError::UnsupportedInstruction {
             instruction,
             reason,
@@ -937,7 +937,8 @@ fn test_mbarrier_shared_cluster_validity() {
     let arrive = parse(&ptx!(
         "execution_error/mbarrier_shared_cluster_validity_arrive"
     ));
-    if let Err(AnalysisError::Lower(e)) = run_kernel(&arrive, None, AnalysisConfig::new((1, 1, 1)))
+    if let Err(AnalysisError::Lower(e)) =
+        run_kernel(&arrive, None, PtxAnalysisConfig::new((1, 1, 1)))
     {
         panic!("mbarrier.arrive.shared::cluster should lower, got {e}");
     }
@@ -958,7 +959,7 @@ fn test_uninitialized_shared_read_flows_to_output() {
 /// (`out[0] = undefined + 1`): the output check follows every operand.
 #[test]
 fn test_undefined_value_nested_in_output() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -977,7 +978,7 @@ fn test_undefined_value_nested_in_output() {
 #[test]
 fn test_out_of_bounds_shared_access() {
     let module = ptx!(parse "execution_error/out_of_bounds_shared_access");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     assert!(
         matches!(err, AnalysisError::Eval(EvalError::OutOfBounds { .. })),
         "expected out-of-bounds, got: {}",
@@ -1005,7 +1006,7 @@ fn test_misaligned_scalar_load() {
 #[test]
 fn test_misaligned_scalar_store() {
     let module = ptx!(parse "execution_error/misaligned_scalar_store");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1039,7 +1040,7 @@ fn test_misaligned_vector_load() {
 #[test]
 fn test_misaligned_ldmatrix_row_address() {
     let module = parse(&ptx!("execution_error/misaligned_ldmatrix_row_address"));
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1055,7 +1056,7 @@ fn test_misaligned_ldmatrix_row_address() {
 #[test]
 fn test_wmma_load_base_misaligned() {
     let module = parse(&ptx!("execution_error/wmma_load_base_misaligned"));
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1070,7 +1071,7 @@ fn test_wmma_load_base_misaligned() {
 #[test]
 fn test_wmma_store_base_misaligned() {
     let module = parse(&ptx!("execution_error/wmma_store_base_misaligned"));
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1086,7 +1087,7 @@ fn test_wmma_store_base_misaligned() {
 #[test]
 fn test_wmma_stride_below_default() {
     let module = parse(&ptx!("execution_error/wmma_stride_below_default"));
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1107,7 +1108,7 @@ fn test_wmma_stride_below_default() {
 #[test]
 fn test_wmma_stride_misaligned() {
     let module = parse(&ptx!("execution_error/wmma_stride_misaligned"));
-    let err = run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1123,7 +1124,7 @@ fn test_wmma_stride_misaligned() {
 #[test]
 fn test_config_rejects_misaligned_array_base() {
     let module = ptx!(parse "execution_error/config_rejects_misaligned_array_base");
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "in".to_string(),
         base: 2,
@@ -1216,7 +1217,7 @@ fn test_symbolic_sub_register_load_rejected() {
 fn test_e4m3x2_scalar_source_high_lane_is_undefined_not_fabricated() {
     let module =
         ptx!(parse "execution_error/e4m3x2_scalar_source_high_lane_is_undefined_not_fabricated");
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "x".to_string(),
@@ -1285,7 +1286,7 @@ fn test_symbolic_branch_rejected() {
 #[test]
 fn test_nan_literal_rejected_at_lowering() {
     let module = ptx!(parse "execution_error/nan_literal_rejected_at_lowering");
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1311,7 +1312,7 @@ fn test_nan_literal_rejected_at_lowering() {
 #[test]
 fn test_nan_float_param_rejected() {
     let src = ptx!("execution_error/nan_float_param_rejected");
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.params = vec![ParamValue::Float(f64::NAN)];
     let err = run_kernel(&parse(&src), None, config).unwrap_err();
     assert!(
@@ -1327,7 +1328,7 @@ fn test_nan_float_param_rejected() {
 #[test]
 fn test_zero_over_zero_is_a_loud_equivalence_error() {
     let src = ptx!("execution_error/zero_over_zero_is_a_loud_equivalence_error");
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1370,7 +1371,7 @@ fn test_shfl_from_exited_lane_is_undefined() {
 #[test]
 fn test_shared_array_overflow_read_is_out_of_bounds() {
     let module = ptx!(parse "execution_error/shared_array_overflow_read_is_out_of_bounds");
-    let err = run_kernel(&module, None, AnalysisConfig::new((64, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((64, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1387,7 +1388,7 @@ fn test_shared_array_overflow_read_is_out_of_bounds() {
 #[test]
 fn test_vector_straddling_adjacent_shared_arrays() {
     let module = ptx!(parse "execution_error/vector_straddling_adjacent_shared_arrays");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     assert!(
         matches!(
             err,
@@ -1432,7 +1433,7 @@ fn test_array_overlapping_module_global_window_rejected() {
 
     // The probe scenario: an array based exactly at the module-global
     // base, covering the global `g`.
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays.push(ArrayDef {
         name: "in".to_string(),
         base: MODULE_GLOBAL_BASE,
@@ -1472,7 +1473,7 @@ fn test_array_overlapping_module_global_window_rejected() {
 #[test]
 fn test_hostile_shared_declaration_size_rejected() {
     let module = ptx!(parse "execution_error/hostile_shared_declaration_size_rejected");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     assert!(
         matches!(
             &err,
@@ -1529,7 +1530,7 @@ fn test_cvta_other_forms_rejected() {
 #[test]
 fn test_copysign_rejects_a_type_other_than_f32_f64() {
     let module = ptx!(parse "execution_error/copysign_rejects_a_type_other_than_f32_f64");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     match &err {
         AnalysisError::Lower(LowerError::UnsupportedInstruction { instruction, .. }) => {
             assert_eq!(instruction, "copysign");
@@ -1543,7 +1544,7 @@ fn test_copysign_rejects_a_type_other_than_f32_f64() {
 #[test]
 fn test_e4m3x2_rejects_the_concrete_nan_byte_pattern() {
     let module = ptx!(parse "execution_error/e4m3x2_rejects_the_concrete_nan_byte_pattern");
-    let err = run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))).unwrap_err();
+    let err = run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))).unwrap_err();
     match &err {
         AnalysisError::Eval(EvalError::Unsupported { what, .. }) => {
             assert!(what.contains("NaN"), "unexpected message: {}", what);
@@ -1553,7 +1554,7 @@ fn test_e4m3x2_rejects_the_concrete_nan_byte_pattern() {
 }
 
 fn analyze_one_thread(module: &Ptx) -> Result<Completed, AnalysisError> {
-    run_kernel(module, None, AnalysisConfig::new((1, 1, 1)))
+    run_kernel(module, None, PtxAnalysisConfig::new((1, 1, 1)))
 }
 
 /// Every `try_cancel` response is declined, so an unguarded `get_first_ctaid`
@@ -1676,7 +1677,7 @@ fn test_setmaxnreg_split_across_two_instructions_in_one_warp_deadlocks() {
 #[test]
 fn test_setmaxnreg_with_an_exited_lane_is_rejected() {
     let module = ptx!(parse "execution_error/setmaxnreg_with_an_exited_lane_is_rejected");
-    match run_kernel(&module, None, AnalysisConfig::new((32, 1, 1))) {
+    match run_kernel(&module, None, PtxAnalysisConfig::new((32, 1, 1))) {
         Err(AnalysisError::Eval(EvalError::WarpMismatch { reason, .. })) => {
             assert!(reason.contains("setmaxnreg is .aligned"), "{reason}");
         }
@@ -1693,7 +1694,7 @@ fn run_block_scaled_mma(idesc: Option<u32>) -> Result<Completed, AnalysisError> 
         Some(idesc) => src.replace("mov.u32 %r2, 142737408;", &format!("mov.u32 %r2, {idesc};")),
         None => src,
     };
-    run_kernel(&parse(&src), None, AnalysisConfig::new((128, 1, 1)))
+    run_kernel(&parse(&src), None, PtxAnalysisConfig::new((128, 1, 1)))
 }
 
 /// Assert `result` is an `Unsupported` whose message contains `needle`.
@@ -1742,7 +1743,7 @@ fn test_tcgen05_mma_kind_mxf8f6f4_rejects_idesc_fields() {
 /// fails once the accumulators depending on it are stored.
 #[test]
 fn test_mma_fragment_of_an_unwritten_word_reaches_the_output() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1777,7 +1778,7 @@ fn test_cluster_barrier_wait_without_arrive() {
 #[test]
 fn test_cluster_barrier_arrive_twice() {
     let module = ptx!(parse "execution_error/cluster_barrier_arrive_twice");
-    match run_kernel(&module, None, AnalysisConfig::new((2, 1, 1))) {
+    match run_kernel(&module, None, PtxAnalysisConfig::new((2, 1, 1))) {
         Err(AnalysisError::Eval(EvalError::ClusterBarrierMisuse { misuse, .. })) => {
             assert_eq!(misuse, ClusterBarrierMisuse::ArriveTwice);
         }
@@ -1789,7 +1790,7 @@ fn test_cluster_barrier_arrive_twice() {
 #[test]
 fn test_mbarrier_one_shot_wait_spins() {
     let module = ptx!(parse "execution_error/mbarrier_one_shot_wait_spins");
-    match run_kernel(&module, None, AnalysisConfig::new((1, 1, 1))) {
+    match run_kernel(&module, None, PtxAnalysisConfig::new((1, 1, 1))) {
         Err(AnalysisError::Eval(EvalError::OneShotMbarrierWaitSpins { .. })) => {}
         other => panic!("expected a one-shot wait spin, got {other:?}"),
     }
@@ -1798,7 +1799,7 @@ fn test_mbarrier_one_shot_wait_spins() {
 /// An exited lane in a vote.sync mask cannot vote: the run is rejected.
 #[test]
 fn test_vote_sync_with_an_exited_mask_lane() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,

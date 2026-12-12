@@ -5,7 +5,7 @@
 use crate::common;
 
 use revolta_ptx_analysis::{
-    AnalysisConfig, ArrayDef, ArrayKind, FieldValue, IntWidth, ParamValue, StructField,
+    ArrayDef, ArrayKind, FieldValue, IntWidth, ParamValue, PtxAnalysisConfig, StructField,
     TensorElemType, TensorFillMode, TensorInterleaveLayout, TensorMapMode, TensorMapValue,
     TensorSwizzleAtomicity, TensorSwizzleMode,
 };
@@ -14,8 +14,8 @@ use common::*;
 
 /// Output-only config: one `out` array of `len` `elem_width`-byte
 /// elements, passed as the kernel's single parameter.
-fn out_only_config(elem_width: u64, len: u64) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+fn out_only_config(elem_width: u64, len: u64) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -29,8 +29,8 @@ fn out_only_config(elem_width: u64, len: u64) -> AnalysisConfig {
 
 /// Output-only config for a full 32-lane warp, storing `len`
 /// `elem_width`-byte elements as the kernel's single parameter.
-fn warp_out_config(elem_width: u64, len: u64) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+fn warp_out_config(elem_width: u64, len: u64) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -43,8 +43,8 @@ fn warp_out_config(elem_width: u64, len: u64) -> AnalysisConfig {
 }
 
 /// f16 input/output arrays alongside an f32 input (elem_width 2 out).
-fn f32_in_f16_out_config(threads: u32, len: u64) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((threads, 1, 1));
+fn f32_in_f16_out_config(threads: u32, len: u64) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((threads, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -69,13 +69,13 @@ fn f32_in_f16_out_config(threads: u32, len: u64) -> AnalysisConfig {
 }
 
 /// One-input/one-output f32 config over `in`/`out` (single thread).
-fn one_elem_config() -> AnalysisConfig {
+fn one_elem_config() -> PtxAnalysisConfig {
     in_out_config(1, 1)
 }
 
 /// f64 in/out config for the double-precision constant tests.
-fn f64_out_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+fn f64_out_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -110,7 +110,7 @@ fn test_extern_vs_static_shared_no_false_race() {
 fn test_exited_thread_releases_barrier() {
     analyze!(
         "success/exited_thread_releases_barrier",
-        AnalysisConfig::new((2, 1, 1))
+        PtxAnalysisConfig::new((2, 1, 1))
     );
 }
 
@@ -121,7 +121,7 @@ fn test_exited_thread_releases_barrier() {
 fn test_bar_arrive_twice_with_a_handshake_between_generations() {
     analyze!(
         "success/bar_arrive_twice_with_a_handshake_between_generations",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -162,7 +162,7 @@ fn test_bar_sync_register_count_matches() {
 fn test_bar_sync_register_ids_pin_one_count_per_id() {
     analyze!(
         "success/bar_sync_register_ids_pin_one_count_per_id",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -256,7 +256,7 @@ fn test_ld_shared_b128_reads_four_stored_words() {
 /// through.
 #[test]
 fn test_tcgen05_fence_is_a_no_op() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -273,7 +273,7 @@ fn test_tcgen05_fence_is_a_no_op() {
 /// state-space path.
 #[test]
 fn test_tcgen05_commit_satisfies_mbarrier_wait() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -290,7 +290,7 @@ fn test_tcgen05_commit_satisfies_mbarrier_wait() {
 /// quadrant and read back exactly their own value.
 #[test]
 fn test_tcgen05_st_ld_respects_warp_quadrant_addressing() {
-    let mut config = AnalysisConfig::new((64, 1, 1));
+    let mut config = PtxAnalysisConfig::new((64, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -310,7 +310,7 @@ fn test_tcgen05_st_ld_respects_warp_quadrant_addressing() {
 /// `tcgen05.wait::st` in between.
 #[test]
 fn test_tcgen05_st_then_ld_is_implicitly_pipelined() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -326,7 +326,7 @@ fn test_tcgen05_st_then_ld_is_implicitly_pipelined() {
 /// after the load by the true register dependency (PTX ISA 9.7.18.6.4.5).
 #[test]
 fn test_tcgen05_ld_result_ordered_by_register_dependency() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -347,7 +347,7 @@ fn test_tcgen05_ld_result_ordered_by_register_dependency() {
 fn test_tcgen05_alloc_sizes_ordered_by_bar_sync_is_accepted() {
     analyze!(
         "success/tcgen05_alloc_sizes_ordered_by_bar_sync_is_accepted",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -377,7 +377,7 @@ fn test_tcgen05_alloc_register_column_count_is_accepted() {
 fn test_tcgen05_relinquish_ordered_by_bar_sync_is_accepted() {
     analyze!(
         "success/tcgen05_relinquish_ordered_by_bar_sync_is_accepted",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -386,7 +386,7 @@ fn test_tcgen05_relinquish_ordered_by_bar_sync_is_accepted() {
 fn test_tcgen05_wait_before_sync_is_accepted() {
     analyze!(
         "success/tcgen05_wait_before_sync_is_accepted",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -396,7 +396,7 @@ fn test_tcgen05_wait_before_sync_is_accepted() {
 fn test_tcgen05_dealloc_after_waiting_is_accepted() {
     analyze!(
         "success/tcgen05_dealloc_after_waiting_is_accepted",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -409,7 +409,7 @@ fn test_cp_async_bulk_tensor_cta_and_cluster_destinations_copy_in_bounds() {
         ptx_case!("success/cp_async_bulk_tensor_cta_and_cluster_destinations_copy_in_bounds"),
         ptx_case!("success/cp_async_bulk_tensor_cta_and_cluster_destinations_copy_in_bounds_cta"),
     ] {
-        let mut config = AnalysisConfig::new((32, 1, 1));
+        let mut config = PtxAnalysisConfig::new((32, 1, 1));
         config.arrays = vec![
             ArrayDef {
                 name: "in".to_string(),
@@ -439,7 +439,7 @@ fn test_cp_async_bulk_tensor_cta_and_cluster_destinations_copy_in_bounds() {
 /// each thread encodes both as one f32.
 #[test]
 fn test_elect_sync_elects_the_lowest_active_lane() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -455,7 +455,7 @@ fn test_elect_sync_elects_the_lowest_active_lane() {
 /// arrived but cannot be leader, so lane 1 is elected.
 #[test]
 fn test_elect_sync_skips_an_already_exited_lane() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -474,7 +474,7 @@ fn test_elect_sync_skips_an_already_exited_lane() {
 fn test_tcgen05_mma_real_kernel_descriptors_run_to_completion() {
     analyze!(
         "success/tcgen05_mma_real_kernel_descriptors_run_to_completion",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -485,7 +485,7 @@ fn test_tcgen05_mma_real_kernel_descriptors_run_to_completion() {
 fn test_tcgen05_mma_no_swizzle_mode_runs_to_completion() {
     analyze!(
         "success/tcgen05_mma_no_swizzle_mode_runs_to_completion",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -494,7 +494,7 @@ fn test_tcgen05_mma_no_swizzle_mode_runs_to_completion() {
 /// `test_tcgen05_mma_numeric_correctness`, must produce `136`.
 #[test]
 fn test_tcgen05_mma_without_an_explicit_disable_output_lane_mask() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -514,7 +514,7 @@ fn test_tcgen05_mma_without_an_explicit_disable_output_lane_mask() {
 /// `D[0][0] = 16 + 1 = 17`. The `tcgen05` fences around `bar.sync` order the seeds before the MMA.
 #[test]
 fn test_tcgen05_mma_decodes_raw_operand_and_accumulator_bits() {
-    let mut config = AnalysisConfig::new((128, 1, 1));
+    let mut config = PtxAnalysisConfig::new((128, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -534,7 +534,7 @@ fn test_tcgen05_mma_decodes_raw_operand_and_accumulator_bits() {
 /// `D[0][0]` must read back as `136`.
 #[test]
 fn test_tcgen05_mma_numeric_correctness() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -552,7 +552,7 @@ fn test_tcgen05_mma_numeric_correctness() {
 fn test_tcgen05_mma_bar_sync_after_completion_orders_the_read() {
     analyze!(
         "success/tcgen05_mma_bar_sync_after_completion_orders_the_read",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -563,7 +563,7 @@ fn test_tcgen05_mma_bar_sync_after_completion_orders_the_read() {
 fn test_tcgen05_mma_every_reader_waiting_is_accepted() {
     analyze!(
         "success/tcgen05_mma_every_reader_waiting_is_accepted",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -573,7 +573,7 @@ fn test_tcgen05_mma_every_reader_waiting_is_accepted() {
 fn test_tcgen05_commit_tracks_an_mma_another_thread_observed() {
     analyze!(
         "success/tcgen05_commit_tracks_an_mma_another_thread_observed",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -584,7 +584,7 @@ fn test_tcgen05_commit_tracks_an_mma_another_thread_observed() {
 fn test_tcgen05_mma_reader_after_an_acquire_wait_is_accepted() {
     analyze!(
         "success/tcgen05_mma_reader_after_an_acquire_wait_is_accepted",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -593,7 +593,7 @@ fn test_tcgen05_mma_reader_after_an_acquire_wait_is_accepted() {
 fn test_tcgen05_dealloc_after_the_mma_completed_is_accepted() {
     analyze!(
         "success/tcgen05_dealloc_after_the_mma_completed_is_accepted",
-        AnalysisConfig::new((64, 1, 1))
+        PtxAnalysisConfig::new((64, 1, 1))
     );
 }
 
@@ -602,7 +602,7 @@ fn test_tcgen05_dealloc_after_the_mma_completed_is_accepted() {
 /// `LBO` stepping and per-operand decoders.
 #[test]
 fn test_tcgen05_mma_kind_f8f6f4_numeric_correctness() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -621,7 +621,7 @@ fn test_tcgen05_mma_kind_f8f6f4_numeric_correctness() {
 /// `D[0][0] = 10 + 2 * 26 = 62` holds only with 4-byte elements and K = 8.
 #[test]
 fn test_tcgen05_mma_kind_tf32_numeric_correctness() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -638,7 +638,7 @@ fn test_tcgen05_mma_kind_tf32_numeric_correctness() {
 /// ordinary f16 access pattern must keep working.
 #[test]
 fn test_aligned_u16_access_at_2_mod_4() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -685,14 +685,17 @@ fn test_vector_store_with_immediate_source() {
 /// matrix row is fetched by four lanes as one 16-byte access.
 #[test]
 fn test_aligned_ldmatrix() {
-    analyze!("success/aligned_ldmatrix", AnalysisConfig::new((32, 1, 1)));
+    analyze!(
+        "success/aligned_ldmatrix",
+        PtxAnalysisConfig::new((32, 1, 1))
+    );
 }
 
 /// `ldmatrix.trans.x1`: lane `l` gets (row `2*(l%4)`, col `l/4`) low and (row
 /// `2*(l%4)+1`, col `l/4`) high, the transpose of the plain mapping.
 #[test]
 fn test_ldmatrix_trans_mapping() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -732,7 +735,7 @@ fn array(name: &str, base: u64, elem_width: u64, len: u64, kind: ArrayKind) -> A
 /// pass the `tid < n` guard, so `out[0..3] = in[i] + 3` and `out[3]` stays unwritten.
 #[test]
 fn test_struct_param_by_address() {
-    let mut config = AnalysisConfig::new((4, 1, 1));
+    let mut config = PtxAnalysisConfig::new((4, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 4, ArrayKind::Input),
         array("out", 0x20000, 4, 4, ArrayKind::Output),
@@ -756,7 +759,7 @@ fn test_struct_param_by_address() {
 /// out[j] = in[8(j%8) + j/8].
 #[test]
 fn test_movmatrix_transpose() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 2, 64, ArrayKind::Input),
         array("out", 0x20000, 2, 64, ArrayKind::Output),
@@ -790,7 +793,7 @@ fn test_generic_ld_st_resolve_through_the_windows() {
 /// (`shl.b32 16`, `and.b32 0xffff0000`), as CUTLASS's epilogue reads a bf16 C or bias.
 #[test]
 fn test_bf16_pair_widened_by_shift_and_mask() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 2, 2, ArrayKind::Input),
         array("out", 0x20000, 4, 1, ArrayKind::Output),
@@ -806,7 +809,7 @@ fn test_bf16_pair_widened_by_shift_and_mask() {
 /// writes 1.0 or 0 by a symbolic comparison.
 #[test]
 fn test_cvt_integer_rounding_bmsk_and_set() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 2, ArrayKind::Input),
         array("out", 0x20000, 4, 12, ArrayKind::Output),
@@ -821,7 +824,7 @@ fn test_cvt_integer_rounding_bmsk_and_set() {
 /// kernel whose launch skips it (EfficientNMS outside its ONNX output) is analyzed in full.
 #[test]
 fn test_unreached_atomic_lowers() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 1, ArrayKind::Input),
         array("out", 0x20000, 4, 1, ArrayKind::Output),
@@ -844,7 +847,7 @@ fn test_vprintf_call_is_a_no_op() {
 /// `cvta.param`: a TMA load of `in`'s rows 2-5, copied out by the thread.
 #[test]
 fn test_tma_param_tensor_map_load() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 64, ArrayKind::Input),
         array("out", 0x20000, 4, 32, ArrayKind::Output),
@@ -883,7 +886,7 @@ fn test_tma_param_tensor_map_load() {
 /// `(dstMem / 128) % 8` (PTX ISA 5.5.7): at 512 bytes past one, row 0's chunk 0 lands at chunk 4.
 #[test]
 fn test_tma_swizzle_base_offset_follows_the_destination() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 256, ArrayKind::Input),
         array("out", 0x20000, 4, 256, ArrayKind::Output),
@@ -922,7 +925,7 @@ fn test_tma_swizzle_base_offset_follows_the_destination() {
 /// no offsets, one shared row of channels per pixel: out (NHWC 1 x 2 x 2 x 4) = in.
 #[test]
 fn test_tma_im2col_no_offs_store_walks_the_pixel_column() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 16, ArrayKind::Input),
         array("out", 0x20000, 4, 16, ArrayKind::Output),
@@ -965,7 +968,7 @@ fn test_tma_im2col_no_offs_store_walks_the_pixel_column() {
 /// `out`'s rows 0-3 in a bulk async-group whose source reads are waited for.
 #[test]
 fn test_tma_param_tensor_maps() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 64, ArrayKind::Input),
         array("out", 0x20000, 4, 64, ArrayKind::Output),
@@ -1001,8 +1004,8 @@ fn test_tma_param_tensor_maps() {
 
 /// One thread over a 40-element f32 `in` and a 16-element f32 `out`, both
 /// reached through 1-D tensor maps of 16-element boxes in one by-value struct.
-fn tma_1d_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+fn tma_1d_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 40, ArrayKind::Input),
         array("out", 0x20000, 4, 16, ArrayKind::Output),
@@ -1061,7 +1064,7 @@ fn test_tma_load_with_l2_cache_hint() {
 /// or split into f16x2 words and repacked: out = in[3, 2, 1, 0, 6, 7, 4, 5].
 #[test]
 fn test_f16_lanes_of_a_vectorized_u64_load() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 2, 8, ArrayKind::Input),
         array("out", 0x20000, 2, 8, ArrayKind::Output),
@@ -1089,7 +1092,7 @@ fn test_f16_constant_lanes_of_a_b64_are_a_number() {
 /// at the same coordinates: out[i] = in[i] for i in 20-23, 28-31, 52-55, 60-63.
 #[test]
 fn test_tma_5d_load_and_store_stride_every_dimension() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 64, ArrayKind::Input),
         array("out", 0x20000, 4, 64, ArrayKind::Output),
@@ -1129,7 +1132,7 @@ fn test_tma_5d_load_and_store_stride_every_dimension() {
 /// The same copy, its store carrying `.L2::cache_hint` and a cache policy: the same `out`.
 #[test]
 fn test_tma_5d_store_with_cache_hint() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 64, ArrayKind::Input),
         array("out", 0x20000, 4, 64, ArrayKind::Output),
@@ -1200,7 +1203,7 @@ fn test_mul_hi_u64_concrete() {
 /// `mma.sync...f32.bf16.bf16.f32` shares f16's m16n8k16 fragments.
 #[test]
 fn test_mma_bf16() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         array("a", 0x10000, 2, 256, ArrayKind::Input),
         array("b", 0x20000, 2, 128, ArrayKind::Input),
@@ -1218,7 +1221,7 @@ fn test_mma_bf16() {
 /// A fragment register holding a zero-filled shared word (a scalar 0) is +0 in both halves.
 #[test]
 fn test_mma_fragment_of_a_zero_filled_word() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1232,7 +1235,7 @@ fn test_mma_fragment_of_a_zero_filled_word() {
 
 #[test]
 fn test_mma_with_immediate_accumulator() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1248,7 +1251,7 @@ fn test_mma_with_immediate_accumulator() {
 /// decoded as f32 bits: thread 0's `D[0][0]` is 1.0, not 1065353216.
 #[test]
 fn test_mma_accumulator_register_decodes_raw_bits() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1269,12 +1272,12 @@ fn test_mma_accumulator_register_decodes_raw_bits() {
 fn test_aligned_wmma_load_and_store() {
     analyze!(
         "success/aligned_wmma_load_and_store_load",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 
     analyze!(
         "success/aligned_wmma_load_and_store_store",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -1284,7 +1287,7 @@ fn test_aligned_wmma_load_and_store() {
 fn test_wmma_stride_above_default_is_legal() {
     analyze!(
         "success/wmma_stride_above_default_is_legal",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -1295,7 +1298,7 @@ fn test_wmma_stride_above_default_is_legal() {
 fn test_wmma_skewed_stride_is_legal() {
     analyze!(
         "success/wmma_skewed_stride_is_legal",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -1473,7 +1476,7 @@ fn test_mov_unpack_native_pair_source() {
     // `ld.global.b32` over a 2-byte array yields a `Value::Pair`; `mov.b32
     // {lo,hi}` must split its real halves directly, not bit-mask an opaque
     // integer (nvcc/Triton's f16 idiom).
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -1502,7 +1505,7 @@ fn test_mov_pack_b32_always_builds_pair() {
     // The mirror image: `mov.b32 dst, {lo, hi}` always writes `Value::Pair(lo,
     // hi)`, not bit-packing, so packed f16 or integer halves round-trip exactly
     // through memory.
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -1529,7 +1532,7 @@ fn test_mov_pack_b32_always_builds_pair() {
 /// `prmt.b32 0x5410` of two f16x2 pairs takes each pair's low half whole.
 #[test]
 fn test_f16x2_pair_halves_interleaved_by_prmt() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -1556,7 +1559,7 @@ fn test_f16x2_pair_halves_interleaved_by_prmt() {
 /// A logical shift by 16 takes an f16x2 pair's high half, a 16-bit store its low half.
 #[test]
 fn test_f16x2_pair_halves_split_by_shift_and_store() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -1664,7 +1667,7 @@ fn test_unsigned_sub_register_load_passes_through() {
 /// value and the discarded high lane stays `Undefined`.
 #[test]
 fn test_e4m3x2_scalar_source_from_a_zero_extended_byte_load() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "x".to_string(),
@@ -1729,7 +1732,7 @@ fn test_shfl_sync_idx_exchange() {
 /// the way to the clamped constant.
 #[test]
 fn test_add_sat_f32_concrete_clamps() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -1763,7 +1766,7 @@ fn test_unwritten_shared_slot_selected_away() {
 /// A full-mask `shfl.sync` in a 25-thread CTA: the missing lanes count as arrived.
 #[test]
 fn test_full_mask_shfl_in_partial_warp() {
-    let mut config = AnalysisConfig::new((25, 1, 1));
+    let mut config = PtxAnalysisConfig::new((25, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 25, ArrayKind::Input),
         array("out", 0x20000, 4, 2, ArrayKind::Output),
@@ -1786,7 +1789,7 @@ fn test_nested_block_register_shadows_outer() {
 /// Three-input `max.f32`/`min.f32` (sm_100), a destination aliasing a source included.
 #[test]
 fn test_max_min_three_inputs() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         array("in", 0x10000, 4, 3, ArrayKind::Input),
         array("out", 0x20000, 4, 2, ArrayKind::Output),
@@ -1943,7 +1946,7 @@ fn test_barrier_sync_is_bar_sync() {
 fn test_unaligned_barrier_sync_split_across_two_instructions_in_one_warp() {
     analyze!(
         "success/unaligned_barrier_sync_split_across_two_instructions_in_one_warp",
-        AnalysisConfig::new((32, 1, 1))
+        PtxAnalysisConfig::new((32, 1, 1))
     );
 }
 
@@ -2033,7 +2036,7 @@ fn test_cp_async_cross_thread_pattern_without_fence_is_clean() {
 /// as the bulk-tensor test.
 #[test]
 fn test_cp_async_bulk_tensor_without_fence_proxy_async_is_clean() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -2127,7 +2130,7 @@ fn test_bulk_copy_issued_after_the_previous_phase_completes() {
 /// `src+20`.
 #[test]
 fn test_stmatrix_writes_the_expected_byte_per_lane() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2250,7 +2253,7 @@ fn test_concrete_scalar_granule_splits_for_half_width_access() {
 /// `copysign.f32 %v0, %x0, %v0` reuse idiom.
 #[test]
 fn test_copysign_combines_the_sign_of_a_with_the_magnitude_of_b() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2270,7 +2273,7 @@ fn test_copysign_combines_the_sign_of_a_with_the_magnitude_of_b() {
 /// reals: `x[0]`..`x[3]` stay distinct.
 #[test]
 fn test_e4m3x2_vector_load_keeps_four_symbolic_bytes_independent() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "x".to_string(),
@@ -2302,7 +2305,7 @@ fn test_e4m3x2_vector_load_keeps_four_symbolic_bytes_independent() {
 /// the low `Pair` of byte lanes.
 #[test]
 fn test_e4m3x2_low_half_extracted_via_cvt_u16_u32_truncation_of_a_quad() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "x".to_string(),
@@ -2334,7 +2337,7 @@ fn test_e4m3x2_low_half_extracted_via_cvt_u16_u32_truncation_of_a_quad() {
 /// narrower store truncates.
 #[test]
 fn test_byte_pair_round_trips_through_shared_memory_at_native_16_bit_width() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.dynamic_shared_bytes = 16;
     config.arrays = vec![
         ArrayDef {
@@ -2367,7 +2370,7 @@ fn test_byte_pair_round_trips_through_shared_memory_at_native_16_bit_width() {
 /// -> low half of `d`).
 #[test]
 fn test_e4m3x2_decodes_a_concrete_scalar_bit_pattern() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2387,7 +2390,7 @@ fn test_e4m3x2_decodes_a_concrete_scalar_bit_pattern() {
 /// byte (-1.0) clamps to 0.
 #[test]
 fn test_e4m3x2_relu_clamps_a_negative_decoded_lane_to_zero() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2429,7 +2432,7 @@ fn test_membar_valid_levels_lower() {
         ptx_case!("success/membar_levels_gl"),
         ptx_case!("success/membar_levels_sys"),
     ] {
-        analyze_case(name, &src, AnalysisConfig::new((1, 1, 1)));
+        analyze_case(name, &src, PtxAnalysisConfig::new((1, 1, 1)));
     }
 }
 
@@ -2447,7 +2450,7 @@ fn test_concrete_integer_div_evaluates() {
 #[test]
 fn test_array_ending_at_module_global_window_is_disjoint() {
     const MODULE_GLOBAL_BASE: u64 = 0x7000_0000_0000_0000;
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays.push(ArrayDef {
         name: "in".to_string(),
         base: MODULE_GLOBAL_BASE - 16,
@@ -2471,7 +2474,7 @@ fn test_tcgen05_mma_accepts_boundary_encodings() {
         ptx_case!("success/tcgen05_mma_encoding_idesc_max_shift_ws"),
         ptx_case!("success/tcgen05_mma_encoding_d_lane0_col8"),
     ] {
-        analyze_case(name, &src, AnalysisConfig::new((32, 1, 1)));
+        analyze_case(name, &src, PtxAnalysisConfig::new((32, 1, 1)));
     }
 }
 
@@ -2605,7 +2608,7 @@ fn test_tcgen05_mma_block_scale_addresses_select_the_scale_byte() {
 /// D[0][0] = 2^(sa[1] - 127) * 2^(sb[2] - 127), each factor Revolta's `ex2`.
 #[test]
 fn test_tcgen05_mma_kind_mxf8f6f4_symbolic_scales() {
-    let mut config = AnalysisConfig::new((128, 1, 1));
+    let mut config = PtxAnalysisConfig::new((128, 1, 1));
     config.arrays = vec![
         array("sa", 0x10000, 1, 512, ArrayKind::Input),
         array("sb", 0x11000, 1, 512, ArrayKind::Input),
@@ -2622,7 +2625,7 @@ fn test_tcgen05_mma_kind_mxf8f6f4_symbolic_scales() {
 /// same `D[0][0]`, and no tensor-order failure.
 #[test]
 fn test_tcgen05_cp_scales_feed_block_scaled_mma() {
-    let mut config = AnalysisConfig::new((128, 1, 1));
+    let mut config = PtxAnalysisConfig::new((128, 1, 1));
     config.arrays = vec![
         array("sa", 0x10000, 1, 512, ArrayKind::Input),
         array("sb", 0x11000, 1, 512, ArrayKind::Input),
@@ -2639,7 +2642,7 @@ fn test_tcgen05_cp_scales_feed_block_scaled_mma() {
 /// `tcgen05.mma` -> `tcgen05.cp` is no pipelined pair.
 #[test]
 fn test_tcgen05_fence_before_thread_sync_orders_the_next_copy() {
-    let mut config = AnalysisConfig::new((128, 1, 1));
+    let mut config = PtxAnalysisConfig::new((128, 1, 1));
     config.arrays = vec![
         array("sa", 0x10000, 1, 512, ArrayKind::Input),
         array("sb", 0x11000, 1, 512, ArrayKind::Input),
@@ -2658,7 +2661,7 @@ fn test_tcgen05_fence_before_thread_sync_orders_the_next_copy() {
 /// per output column) and seed C: out[m, n] = seed[m, n] + sum_w popc(a[m, w] ^ b[n, w]).
 #[test]
 fn test_mma_xor_popc() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         array("a", 0x10000, 4, 128, ArrayKind::Input),
         array("b", 0x20000, 4, 64, ArrayKind::Input),
@@ -2674,7 +2677,7 @@ fn test_mma_xor_popc() {
 /// `selp.b32` between two packed pairs selects both halves.
 #[test]
 fn test_selp_of_packed_pairs() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -2701,7 +2704,7 @@ fn test_selp_of_packed_pairs() {
 /// A concrete fragment word decodes at the operand type: `0x3C003C00` is f16 `1.0, 1.0`.
 #[test]
 fn test_mma_fragment_of_a_constant_word() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2758,7 +2761,7 @@ fn test_cluster_barrier_publishes_mbarrier_init() {
 /// Bit-level float tests read as float comparisons, and guards on a positive sum fold away.
 #[test]
 fn test_float_bit_comparisons() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -2785,7 +2788,7 @@ fn test_float_bit_comparisons() {
 /// Lane masks, shifts and narrowing of a 16-bit pair keep exact halves.
 #[test]
 fn test_packed_pair_lane_masks() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -2819,7 +2822,7 @@ fn test_mbarrier_skip_wait() {
 /// `vote.sync` ballot (full and partial mask, negated source), any, all and uni.
 #[test]
 fn test_vote_sync_modes() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2834,7 +2837,7 @@ fn test_vote_sync_modes() {
 /// `brev` and `bfind` (plain, `.shiftamt`, signed, no bit found) on concrete words.
 #[test]
 fn test_brev_bfind() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "out".to_string(),
         base: 0x20000,
@@ -2849,7 +2852,7 @@ fn test_brev_bfind() {
 /// Two zero-extended bf16 halves shifted and or-ed into one word store as two elements.
 #[test]
 fn test_packed_halves_word_store() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -2876,7 +2879,7 @@ fn test_packed_halves_word_store() {
 /// `redux.sync` add/min/max/and/or/xor on integers, f32 max and max.abs, and a partial mask.
 #[test]
 fn test_redux_sync_ops() {
-    let mut config = AnalysisConfig::new((32, 1, 1));
+    let mut config = PtxAnalysisConfig::new((32, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -2903,7 +2906,7 @@ fn test_redux_sync_ops() {
 /// prmt reads a zero-extended byte (a pair with a zero high half) as the scalar it holds.
 #[test]
 fn test_prmt_of_zero_extended_bytes() {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),

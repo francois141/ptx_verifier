@@ -5,13 +5,13 @@
 use crate::common;
 
 use revolta_graph::{GraphConclusion, Key, Value};
-use revolta_ptx_analysis::AnalysisConfig;
+use revolta_ptx_analysis::PtxAnalysisConfig;
 
 use common::*;
 
 #[test]
 fn test_tcgen05_mma_is_ordered_by_its_completion() {
-    let two_warps = || AnalysisConfig::new((64, 1, 1));
+    let two_warps = || PtxAnalysisConfig::new((64, 1, 1));
     let mma = Some(Value::text("tcgen05.mma"));
     for (name, src) in [
         ptx_case!("check_failure/tcgen05_mma_bar_sync_before_completion_orders_nothing"),

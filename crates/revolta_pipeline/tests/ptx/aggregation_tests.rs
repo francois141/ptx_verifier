@@ -10,7 +10,7 @@ use revolta_pipeline::{
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;
 use revolta_ptx_analysis::frontend::parse::Parser;
-use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, ParamValue};
+use revolta_ptx_analysis::{ArrayDef, ArrayKind, ParamValue, PtxAnalysisConfig};
 
 /// `out[tid] = in[tid] <op>` for 4 threads; `store_to_zero` makes every thread write `out[0]`.
 fn kernel(body: &str) -> String {
@@ -62,8 +62,8 @@ fn parse(src: &str) -> Module {
         .unwrap_or_else(|e| panic!("{:?}", e.error))
 }
 
-fn config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((4, 1, 1));
+fn config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((4, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),

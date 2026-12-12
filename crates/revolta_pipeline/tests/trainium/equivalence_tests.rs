@@ -7,9 +7,9 @@ use revolta_equivalence::check::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::GraphConclusion;
 use revolta_pipeline::{
-    EquivalenceVerdict, Isa, Solver, Solvers, Spec, Verdict, check_equivalence,
+    Analyze, EquivalenceVerdict, NkiFrontend, Solver, Solvers, Spec, Verdict, check_equivalence,
 };
-use revolta_ptx_analysis::AnalysisConfig;
+use revolta_trainium_analysis::TrainiumAnalysisConfig;
 use revolta_trainium_analysis::frontend::ast::Kernel;
 use revolta_trainium_analysis::frontend::parse::{Constant, KernelCall, TileSizes};
 
@@ -128,11 +128,14 @@ fn nki_kernel_equal_to_its_spec_and_race_free_is_accepted() {
     ]);
     let spec = Spec::new(&parsed, &dims).unwrap();
     let solver = Solver::Canonical(EquivCheckOptions::default());
-    let launch = AnalysisConfig::new((1, 1, 1));
-
-    let (run, solution) = Isa::Trainium
-        .frontend()
-        .solve(MATMUL, None, launch, &spec, &solver)
+    let (run, solution) = NkiFrontend
+        .solve(
+            MATMUL,
+            None,
+            TrainiumAnalysisConfig::default(),
+            &spec,
+            &solver,
+        )
         .unwrap();
     assert_eq!(
         solution.verdict(),
@@ -152,12 +155,11 @@ fn nki_kernel_equal_to_its_spec_and_race_free_is_accepted() {
 #[test]
 fn nki_kernel_with_a_race_is_rejected() {
     let source = include_str!("check_failure/back_to_back_dmas.py");
-    let run = Isa::Trainium
-        .frontend()
+    let run = NkiFrontend
         .analyze(
             source,
             None,
-            AnalysisConfig::new((1, 1, 1)),
+            TrainiumAnalysisConfig::default(),
             Solvers::Canonical,
         )
         .unwrap();

@@ -2,13 +2,14 @@ import revolta
 
 spec = "dim N; array a[N]; array out[N]; out[i] = 1 / (1 + exp(-a[i]));"
 size = 4096
-config = revolta.Config(block=(1024, 1, 1))  # One workgroup; each work-item computes four outputs.
-for name, base, kind in (
-    ("a", 0x10000, revolta.ArrayKind.Input),
-    ("out", 0x20000, revolta.ArrayKind.Output),
-):
-    config.add_array(revolta.ArrayDef(name, base, 4, size, kind))
-    config.add_param(revolta.Param.array_ptr(name))
+config = {
+    "block": 1024,  # One workgroup; each work-item computes four outputs.
+    "arrays": [
+        {"name": "a", "kind": "in", "dtype": "f32", "shape": [size]},
+        {"name": "out", "kind": "out", "dtype": "f32", "shape": [size]},
+    ],
+    "params": [{"ptr": "a"}, {"ptr": "out"}],
+}
 
 result = revolta.prove_lean(
     "examples/lean/sigmoid_4096.s",

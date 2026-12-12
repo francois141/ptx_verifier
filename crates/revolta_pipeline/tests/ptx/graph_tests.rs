@@ -10,11 +10,11 @@ use revolta_graph::{
     AccessMode, AsyncOpKind, BlockedOn, CollectiveSide, ContributionKind, EventGraph, EventKind,
     ExecContext, Footprint, GenerationKind, Space, SyncObjectKind, Terminal, ThreadIx,
 };
-use revolta_ptx_analysis::{AnalysisConfig, AnalysisResult, OutputsUnavailable};
+use revolta_ptx_analysis::{AnalysisResult, OutputsUnavailable, PtxAnalysisConfig};
 
 use common::*;
 
-fn run(module: &Ptx, config: AnalysisConfig) -> AnalysisResult {
+fn run(module: &Ptx, config: PtxAnalysisConfig) -> AnalysisResult {
     let result = analyze_only(module, None, config).expect("the execution starts");
     assert_eq!(result.graph.validate(), Ok(()), "{}", result.graph.dump());
     result
@@ -92,7 +92,7 @@ fn symbolic_outputs_are_consumed_without_graph_verification() {
 fn a_stuck_execution_records_every_blocked_thread() {
     let r = run(
         &ptx!(parse "execution_error/mbarrier_wait_never_satisfied_deadlocks"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     let Terminal::Stuck { blocked } = r.graph.terminal() else {
         panic!("expected a stuck terminal: {:?}", r.graph.terminal());
@@ -114,7 +114,7 @@ fn a_stuck_execution_records_every_blocked_thread() {
 fn an_aborted_execution_keeps_its_partial_graph() {
     let r = run(
         &ptx!(parse "execution_error/out_of_bounds_shared_access"),
-        AnalysisConfig::new((1, 1, 1)),
+        PtxAnalysisConfig::new((1, 1, 1)),
     );
     let Terminal::Aborted { thread, reason, .. } = r.graph.terminal() else {
         panic!("expected an aborted terminal");
@@ -195,7 +195,7 @@ fn cp_async_completes_into_its_issuers_wait_group() {
 fn tcgen05_mma_is_tracked_by_its_commit_phase() {
     let r = run(
         &ptx!(parse "success/tcgen05_mma_bar_sync_after_completion_orders_the_read"),
-        AnalysisConfig::new((64, 1, 1)),
+        PtxAnalysisConfig::new((64, 1, 1)),
     );
     let g = &r.graph;
     let mma = g
@@ -274,7 +274,7 @@ fn exited_lanes_count_as_arrived_at_warp_collectives() {
 fn an_exited_thread_counts_as_arrived_at_a_full_cta_barrier() {
     let r = run(
         &ptx!(parse "success/exited_thread_releases_barrier"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     let barrier = r
         .graph
@@ -291,7 +291,7 @@ fn an_exited_thread_counts_as_arrived_at_a_full_cta_barrier() {
 fn racy_accesses_are_recorded_without_a_verdict() {
     let r = run(
         &ptx!(parse "check_failure/shared_write_write_race"),
-        AnalysisConfig::new((2, 1, 1)),
+        PtxAnalysisConfig::new((2, 1, 1)),
     );
     let g = &r.graph;
     assert_eq!(g.terminal(), &Terminal::Completed);

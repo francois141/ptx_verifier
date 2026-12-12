@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use clap::Args;
 use revolta_common::file_cache::FileCache;
+use revolta_common::launch::LaunchFile;
 use revolta_common::report::{Report, report_error};
 use revolta_common::run_log;
 use revolta_equivalence::EquivCheckOptions;
@@ -17,7 +18,6 @@ use revolta_pipeline::{
     DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, Isa, LeanSolution, Solution, Solver,
     Solvers, SpecCheckTimes, claim, domain,
 };
-use revolta_ptx_analysis::LaunchFile;
 
 use crate::config::{LaunchArgs, launch_config};
 use crate::output::{
@@ -156,6 +156,7 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
         kernel: launch_kernel,
         spec: launch_spec,
         config,
+        ..
     } = match launch_config(&args.launch) {
         Ok(l) => l,
         Err(e) => {
@@ -204,7 +205,7 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
         KernelAction::Solve(_) => Solvers::Canonical,
         KernelAction::ExtractLean { .. } => Solvers::CanonicalAndLean,
     };
-    let mut run = match isa.frontend().analyze(&source, kernel, config, solvers) {
+    let mut run = match isa.analyze(&source, kernel, &config, solvers) {
         Ok(run) => run,
         Err(FrontendError::Parse {
             title,

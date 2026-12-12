@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 
 use pyo3::prelude::*;
 
+use revolta_common::launch::LaunchFile;
 use revolta_equivalence::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
 use revolta_expr::symbolic_simplified::rewrite::Rewrites;
 use revolta_graph::GraphConclusion;
 use revolta_pipeline::{Isa, KernelRun, Solver, Solvers, Spec};
-use revolta_ptx_analysis::AnalysisConfig;
 
-use crate::config::ConfigPy;
+use crate::config::{launch, spec_source};
 use crate::error::{RevoltaError, frontend_error_to_py, other_error_to_py, spec_parse_error_to_py};
 
 #[pyclass(name = "SolveResult")]
@@ -73,8 +73,9 @@ impl SolveResultPy {
     }
 }
 
-/// Run the kernel in `path` (its ISA chosen by extension) under `config` (none for NKI) and,
-/// with a `spec`, check its outputs with the canonical solver. Use `extract_lean` to
+/// Run the kernel in `path` (its ISA chosen by extension) under `config`, a launch file's path
+/// or a `dict` of its keys (none for an NKI kernel stating its shapes), and, with a `spec` (else
+/// the launch file's), check its outputs with the canonical solver. Use `extract_lean` to
 /// generate Lean proof obligations. Raises `RevoltaError` when the kernel cannot run at all.
 #[pyfunction]
 #[pyo3(signature = (
@@ -83,8 +84,9 @@ impl SolveResultPy {
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn solve(
+    py: Python<'_>,
     path: PathBuf,
-    config: Option<&ConfigPy>,
+    config: Option<&Bound<'_, PyAny>>,
     kernel: Option<&str>,
     spec: Option<&str>,
     dims: Option<HashMap<String, u64>>,
@@ -102,8 +104,11 @@ pub fn solve(
         },
         ..EquivCheckOptions::default()
     });
-    let spec = spec.map(|text| parse_spec(text, dims)).transpose()?;
-    let (isa, mut run) = load_kernel(&path, config, kernel, Solvers::Canonical)?;
+    let launch = launch(py, config)?;
+    let spec = spec_source(spec, dims, &launch)?
+        .map(|(text, dims)| parse_spec(&text, Some(dims)))
+        .transpose()?;
+    let (isa, mut run) = load_kernel(&path, &launch, kernel, Solvers::Canonical)?;
 
     if let (Err(why), None) = (&run.outputs, &spec) {
         return Err(RevoltaError::new_err(why.clone()));
@@ -133,9 +138,10 @@ pub(crate) fn parse_spec(text: &str, dims: Option<HashMap<String, u64>>) -> PyRe
     Spec::new(&parsed, &dims.unwrap_or_default()).map_err(other_error_to_py)
 }
 
+/// The kernel `kernel` of `path`, else the launch file's, run under the launch's ISA config.
 pub(crate) fn load_kernel(
     path: &Path,
-    config: Option<&ConfigPy>,
+    launch: &LaunchFile,
     kernel: Option<&str>,
     solvers: Solvers,
 ) -> PyResult<(Isa, KernelRun)> {
@@ -147,10 +153,9 @@ pub(crate) fn load_kernel(
     })?;
     let source = std::fs::read_to_string(path)
         .map_err(|e| RevoltaError::new_err(format!("read {}: {e}", path.display())))?;
-    let launch = config.map_or_else(|| AnalysisConfig::new((1, 1, 1)), |c| c.0.clone());
+    let kernel = kernel.or(launch.kernel.as_deref());
     let run = isa
-        .frontend()
-        .analyze(&source, kernel, launch, solvers)
+        .analyze(&source, kernel, &launch.config, solvers)
         .map_err(|e| frontend_error_to_py(&source, &e))?;
     Ok((isa, run))
 }

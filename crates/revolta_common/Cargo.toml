@@ -8,5 +8,7 @@ logging = ["dep:log"]
 
 [dependencies]
 ansi_term.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 log = { workspace = true, optional = true }
 textwrap.workspace = true

@@ -15,8 +15,8 @@ use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;
 use revolta_ptx_analysis::frontend::parse::Parser;
 use revolta_ptx_analysis::{
-    AnalysisConfig, AnalysisError, AnalysisResult, ArrayDef, ArrayKind, FieldValue, Im2colBox,
-    OutputsUnavailable, ParamValue, Stats, StructField, TensorElemType, TensorFillMode,
+    AnalysisError, AnalysisResult, ArrayDef, ArrayKind, FieldValue, Im2colBox, OutputsUnavailable,
+    ParamValue, PtxAnalysisConfig, Stats, StructField, TensorElemType, TensorFillMode,
     TensorInterleaveLayout, TensorMapMode, TensorMapValue, TensorSwizzleAtomicity,
     TensorSwizzleMode, analyze,
 };
@@ -92,7 +92,7 @@ pub struct KernelVerification {
 pub fn verify_kernel(
     module: &Module,
     kernel: Option<&str>,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
 ) -> Result<KernelVerification, AnalysisError> {
     let analysis = analyze(module, kernel, config)?;
     let graph = check_graph(&analysis.graph);
@@ -104,7 +104,7 @@ pub fn verify_kernel(
 pub fn verify(
     ptx: &Ptx,
     kernel: Option<&str>,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
 ) -> Result<KernelVerification, AnalysisError> {
     verify_kernel(ptx, kernel, config)
 }
@@ -113,7 +113,7 @@ pub fn verify(
 pub fn analyze_only(
     ptx: &Ptx,
     kernel: Option<&str>,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
 ) -> Result<AnalysisResult, AnalysisError> {
     analyze(ptx, kernel, config)
 }
@@ -126,7 +126,7 @@ pub struct Checked {
 
 /// Run the analysis stage and the graph checks; panics if the execution cannot start (no
 /// kernel, a lowering or configuration error).
-pub fn check(ptx: &Ptx, kernel: Option<&str>, config: AnalysisConfig) -> Checked {
+pub fn check(ptx: &Ptx, kernel: Option<&str>, config: PtxAnalysisConfig) -> Checked {
     let verified =
         verify(ptx, kernel, config).unwrap_or_else(|e| panic!("analysis cannot start: {e}"));
     Checked {
@@ -199,7 +199,7 @@ pub struct Completed {
 pub fn run_kernel(
     ptx: &Ptx,
     kernel: Option<&str>,
-    config: AnalysisConfig,
+    config: PtxAnalysisConfig,
 ) -> Result<Completed, AnalysisError> {
     let verified = verify(ptx, kernel, config)?;
     let conclusion = verified.graph.conclusion();
@@ -227,7 +227,7 @@ pub fn run_kernel(
 }
 
 /// `analyze!` for a `(name, source)` pair from `ptx_case!`.
-pub fn analyze_case(name: &'static str, src: &str, config: AnalysisConfig) -> Completed {
+pub fn analyze_case(name: &'static str, src: &str, config: PtxAnalysisConfig) -> Completed {
     let output =
         run_kernel(&parse_named(name, src), None, config).unwrap_or_else(|e| panic!("{name}: {e}"));
     assert_out_file(&ptx_path(name), &output);
@@ -324,8 +324,8 @@ fn parse_from(file: Option<&'static str>, src: &str) -> Ptx {
 }
 
 /// f16 `in` and `out` arrays, sized for the tensor-map kernels' 4x4 box over an 8x8 `in`.
-pub fn tma_config(threads: u32) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((threads, 1, 1));
+pub fn tma_config(threads: u32) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((threads, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -358,11 +358,11 @@ pub fn im2col_config(
     lower_corner: [i32; 2],
     upper_corner: [i32; 2],
     pixels: u32,
-) -> AnalysisConfig {
+) -> PtxAnalysisConfig {
     const CHANNELS: u32 = 4;
     const ELEM_BYTES: u64 = 4;
 
-    let mut config = AnalysisConfig::new((1, 1, 1));
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -433,8 +433,8 @@ pub fn im2col_config(
 }
 
 /// in/out f32 arrays at fixed bases.
-pub fn in_out_config(threads: u32, len: u64) -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((threads, 1, 1));
+pub fn in_out_config(threads: u32, len: u64) -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((threads, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "in".to_string(),
@@ -468,8 +468,8 @@ pub fn display_output(output: &Completed, array: &str, index: u64) -> String {
 
 /// A byte-element global scratch array (kind Input, so it is never
 /// compared as an output) plus a u32 `out` array.
-pub fn u8_scratch_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((1, 1, 1));
+pub fn u8_scratch_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((1, 1, 1));
     config.arrays = vec![
         ArrayDef {
             name: "scratch".to_string(),
@@ -498,8 +498,8 @@ pub fn u8_scratch_config() -> AnalysisConfig {
 // `%p2` = "in warp 0".
 
 /// `in` as four `u32`s, passed as the kernel's only parameter.
-pub fn bulk_copy_config() -> AnalysisConfig {
-    let mut config = AnalysisConfig::new((64, 1, 1));
+pub fn bulk_copy_config() -> PtxAnalysisConfig {
+    let mut config = PtxAnalysisConfig::new((64, 1, 1));
     config.arrays = vec![ArrayDef {
         name: "in".to_string(),
         base: 0x10000,

@@ -11,7 +11,7 @@ use revolta_pipeline::{
     Solvers, Spec, claim, domain,
 };
 
-use crate::config::ConfigPy;
+use crate::config::{launch, spec_source};
 use crate::error::{RevoltaError, graph_failure_to_py, other_error_to_py};
 use crate::solve::{load_kernel, parse_spec, race_verified};
 
@@ -36,7 +36,8 @@ pub struct LeanExtractionPy {
     pub statements: usize,
 }
 
-/// Extract Lean proof obligations for a kernel against `spec`. `tolerance` is an optional
+/// Extract Lean proof obligations for a kernel against `spec` (else the launch file's; `config`
+/// is a launch file's path or a `dict` of its keys). `tolerance` is an optional
 /// absolute error bound such as "1/1000"; without it, propositions state exact equality.
 /// `input_bound` (such as "88") limits the claim to inputs within it in absolute value.
 /// `equivalence=True` first checks exact equality with the canonical solver, as `solve` does,
@@ -44,22 +45,22 @@ pub struct LeanExtractionPy {
 /// RevoltaError for other failed or incomplete graph checks or extraction failures.
 #[pyfunction]
 #[pyo3(signature = (
-    path, config=None, *, spec, kernel=None, dims=None, tolerance=None, input_bound=None,
+    path, config=None, *, spec=None, kernel=None, dims=None, tolerance=None, input_bound=None,
     equivalence=false
 ))]
 #[allow(clippy::too_many_arguments)]
 pub fn extract_lean(
     py: Python<'_>,
     path: PathBuf,
-    config: Option<&ConfigPy>,
-    spec: &str,
+    config: Option<&Bound<'_, PyAny>>,
+    spec: Option<&str>,
     kernel: Option<&str>,
     dims: Option<HashMap<String, u64>>,
     tolerance: Option<&str>,
     input_bound: Option<&str>,
     equivalence: bool,
 ) -> PyResult<LeanExtractionPy> {
-    let mut lean = LeanRun::new(path, config, spec, kernel, dims, equivalence)?;
+    let mut lean = LeanRun::new(py, path, config, spec, kernel, dims, equivalence)?;
     let LeanSolution::Stated(challenge) = lean.solve(py, tolerance, input_bound, None)? else {
         unreachable!("the Lean solver proves nothing without a prover")
     };
@@ -85,16 +86,22 @@ pub(crate) struct LeanRun {
 }
 
 impl LeanRun {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
+        py: Python<'_>,
         path: PathBuf,
-        config: Option<&ConfigPy>,
-        spec: &str,
+        config: Option<&Bound<'_, PyAny>>,
+        spec: Option<&str>,
         kernel: Option<&str>,
         dims: Option<HashMap<String, u64>>,
         equivalence: bool,
     ) -> PyResult<LeanRun> {
-        let spec = parse_spec(spec, dims)?;
-        let (isa, mut run) = load_kernel(&path, config, kernel, Solvers::CanonicalAndLean)?;
+        let launch = launch(py, config)?;
+        let (text, dims) = spec_source(spec, dims, &launch)?.ok_or_else(|| {
+            RevoltaError::new_err("a spec is needed: `spec=`, or the launch file's `spec`")
+        })?;
+        let spec = parse_spec(&text, Some(dims))?;
+        let (isa, mut run) = load_kernel(&path, &launch, kernel, Solvers::CanonicalAndLean)?;
         let (verdict, evidence) = if equivalence {
             let solver = Solver::Canonical(EquivCheckOptions::default());
             let solution = run.solve(&spec, &solver).map_err(other_error_to_py)?;

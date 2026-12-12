@@ -1,33 +1,28 @@
-//! AWS Trainium NKI: `revolta_trainium_analysis` lowers the `@nki.jit` kernel and executes it.
-//! It is called with the parameter shapes its own `assert param.shape == (...)`s state, so it
-//! takes no launch. It records the event graph of its instructions under
-//! `OrderingPolicy::BASELINE`: read after write and write after read, by address.
+//! AWS Trainium NKI: `revolta_trainium_analysis` lowers the `@nki.jit` kernel and executes it
+//! for the call its config describes (by default the parameter shapes its own `assert
+//! param.shape == (...)`s state), recording the event graph of its instructions under the
+//! config's ordering policy.
 
 use revolta_common::timing::timed;
-use revolta_ptx_analysis::AnalysisConfig;
 use revolta_trainium_analysis::frontend::error::ParseError;
-use revolta_trainium_analysis::frontend::parse::{asserted_shapes, parse_kernel};
-use revolta_trainium_analysis::{Execution, OrderingPolicy, evaluate, lower_kernel, record_graph};
+use revolta_trainium_analysis::frontend::parse::jit_functions;
+use revolta_trainium_analysis::{
+    Execution, TrainiumAnalysisConfig, evaluate, lower_kernel, record_graph,
+};
 
 use super::{Frontend, kernel_name};
 use crate::types::{FrontendError, KernelExecution, NkiFrontend};
 
 impl Frontend for NkiFrontend {
+    type Config = TrainiumAnalysisConfig;
+
     /// The default kernel is the source's only `@nki.jit` function.
     fn execute(
         &self,
         source: &str,
         kernel: Option<&str>,
-        launch: AnalysisConfig,
+        config: TrainiumAnalysisConfig,
     ) -> Result<KernelExecution, FrontendError> {
-        if !is_empty(&launch) {
-            return Err(FrontendError::Launch(
-                "NKI kernels take their shapes from their `assert`s: give no launch dims, \
-                 arrays, params or globals"
-                    .into(),
-            ));
-        }
-
         let name = kernel_name(kernel, || jit_functions(source))?;
 
         let parse_error = |e: ParseError| FrontendError::Parse {
@@ -36,16 +31,7 @@ impl Frontend for NkiFrontend {
             span: None,
         };
 
-        let (parsed, parse) = timed(|| {
-            let shapes = asserted_shapes(source, &name)?;
-
-            let shapes: Vec<(&str, &[u64])> = shapes
-                .iter()
-                .map(|(param, extents)| (param.as_str(), extents.as_slice()))
-                .collect();
-
-            parse_kernel(source, &name, &shapes)
-        });
+        let (parsed, parse) = timed(|| config.parse(source, &name));
         let parsed = parsed.map_err(parse_error)?;
 
         let (executed, execute) = timed(|| -> Result<_, FrontendError> {
@@ -53,7 +39,7 @@ impl Frontend for NkiFrontend {
                 .map_err(|e| FrontendError::Analysis(format!("lowering failed: {e}")))?;
 
             let outputs = evaluate(&lowered);
-            let graph = record_graph(&lowered, OrderingPolicy::BASELINE, &Execution::of(&outputs));
+            let graph = record_graph(&lowered, config.policy, &Execution::of(&outputs));
 
             Ok((outputs, graph))
         });
@@ -66,27 +52,4 @@ impl Frontend for NkiFrontend {
             execute,
         })
     }
-}
-
-fn is_empty(launch: &AnalysisConfig) -> bool {
-    launch.block_dim == (1, 1, 1)
-        && launch.grid_dim == (1, 1, 1)
-        && launch.arrays.is_empty()
-        && launch.params.is_empty()
-        && launch.global_values.is_empty()
-        && launch.dynamic_shared_bytes == 0
-}
-
-/// The functions `source` decorates `@nki.jit` on the line before their `def`.
-fn jit_functions(source: &str) -> Vec<String> {
-    let lines: Vec<&str> = source.lines().map(str::trim).collect();
-
-    lines
-        .windows(2)
-        .filter(|pair| pair[0] == "@nki.jit")
-        .filter_map(|pair| {
-            let (name, _) = pair[1].strip_prefix("def ")?.split_once('(')?;
-            Some(name.trim().to_string())
-        })
-        .collect()
 }

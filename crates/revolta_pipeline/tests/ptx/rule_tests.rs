@@ -5,12 +5,16 @@ use crate::common;
 
 use revolta_graph::RuleViolation;
 use revolta_graph::{AccessMode, AsyncOpKind, EventId, EventKind, Space};
-use revolta_ptx_analysis::AnalysisConfig;
+use revolta_ptx_analysis::PtxAnalysisConfig;
 
 use common::*;
 
 /// The violations of `module`'s execution of the rule named `rule`; panics if none.
-fn violations(module: &Ptx, config: AnalysisConfig, rule: &str) -> (Checked, Vec<RuleViolation>) {
+fn violations(
+    module: &Ptx,
+    config: PtxAnalysisConfig,
+    rule: &str,
+) -> (Checked, Vec<RuleViolation>) {
     let checked = check(module, None, config);
     let found: Vec<RuleViolation> = checked
         .report
@@ -76,7 +80,7 @@ fn test_tma_tensor_map_read_without_release_then_acquire() {
 fn test_tcgen05_relinquish_unordered_with_other_warps_alloc() {
     let (checked, vs) = violations(
         &ptx!(parse "check_failure/tcgen05_relinquish_unordered_with_other_warps_alloc"),
-        AnalysisConfig::new((64, 1, 1)),
+        PtxAnalysisConfig::new((64, 1, 1)),
         "TMEM allocation permit",
     );
     let pairs: Vec<(u32, u32)> = vs
@@ -97,7 +101,7 @@ fn test_tcgen05_relinquish_unordered_with_other_warps_alloc() {
 fn test_tcgen05_alloc_sizes_unordered() {
     let (checked, vs) = violations(
         &ptx!(parse "check_failure/tcgen05_alloc_sizes_unordered"),
-        AnalysisConfig::new((64, 1, 1)),
+        PtxAnalysisConfig::new((64, 1, 1)),
         "TMEM allocation order",
     );
     let pairs: Vec<(u32, u32)> = vs
@@ -128,7 +132,7 @@ fn test_tcgen05_dealloc_with_an_unwaited_ld_or_st_is_rejected() {
     ] {
         let (checked, vs) = violations(
             &parse(&src),
-            AnalysisConfig::new((32, 1, 1)),
+            PtxAnalysisConfig::new((32, 1, 1)),
             "TMEM lifetime",
         );
         let g = &checked.analysis.graph;
@@ -152,7 +156,7 @@ fn test_tcgen05_allocation_never_freed_is_rejected() {
     ] {
         let (checked, vs) = violations(
             &parse(&src),
-            AnalysisConfig::new((32, 1, 1)),
+            PtxAnalysisConfig::new((32, 1, 1)),
             "TMEM lifetime",
         );
         let allocs: Vec<(u32, u16)> = vs

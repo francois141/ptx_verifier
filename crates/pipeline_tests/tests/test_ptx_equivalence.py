@@ -1,7 +1,7 @@
 """End-to-end PTX functional equivalence and refutation tests through `revolta`.
 
-Checks pre-compiled CUDA PTX kernels against `.spec` formulas via both string-based
-`revolta.verify` and file-based `revolta.solve`.
+Checks pre-compiled CUDA PTX kernels against `.spec` formulas through `revolta.solve`,
+given each launch as a `dict` of launch-file keys.
 """
 
 import revolta
@@ -18,27 +18,19 @@ def test_vector_add_matches_addition_spec():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("a", 4, n, revolta.ArrayKind.Input),
-            ("b", 4, n, revolta.ArrayKind.Input),
-            ("out", 4, n, revolta.ArrayKind.Output),
+            ("a", "in", n),
+            ("b", "in", n),
+            ("out", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("a"),
-            revolta.Param.array_ptr("b"),
-            revolta.Param.array_ptr("out"),
-            revolta.Param.int(n),
+            {"ptr": "a"},
+            {"ptr": "b"},
+            {"ptr": "out"},
+            {"int": n},
         ],
     )
 
-    # String-based `verify` proves elementwise equality with zero mismatches.
-    verified = revolta.verify(
-        fixture.ptx, fixture.spec, config, kernel="vector_add", dims={"N": n}
-    )
-    assert verified.race_verified
-    assert verified.equivalent
-    assert verified.mismatches == []
-
-    # File-based `solve` aggregates graph verification and equivalence into ACCEPT.
+    # `solve` aggregates graph verification and elementwise equivalence into ACCEPT.
     solved = revolta.solve(
         fixture.ptx_path,
         config=config,
@@ -59,37 +51,27 @@ def test_vector_sub_refuted_against_addition_spec():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("a", 4, n, revolta.ArrayKind.Input),
-            ("b", 4, n, revolta.ArrayKind.Input),
-            ("out", 4, n, revolta.ArrayKind.Output),
+            ("a", "in", n),
+            ("b", "in", n),
+            ("out", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("a"),
-            revolta.Param.array_ptr("b"),
-            revolta.Param.array_ptr("out"),
-            revolta.Param.int(n),
+            {"ptr": "a"},
+            {"ptr": "b"},
+            {"ptr": "out"},
+            {"int": n},
         ],
     )
 
-    # `verify_numeric=True` confirms with random inputs that every index disagrees.
-    verified = revolta.verify(
-        fixture.ptx,
-        fixture.spec,
-        config,
-        kernel="vector_sub",
-        dims={"N": n},
-        verify_numeric=True,
-    )
-    assert not verified.equivalent
-    assert len(verified.mismatches) == n
-
-    # `solve` verifies race freedom, so REJECT comes specifically from equivalence.
+    # `verify_numeric=True` confirms the difference with random inputs; `solve` verifies
+    # race freedom, so REJECT comes specifically from equivalence.
     solved = revolta.solve(
         fixture.ptx_path,
         config=config,
         kernel="vector_sub",
         spec=fixture.spec,
         dims={"N": n},
+        verify_numeric=True,
     )
     assert solved.race_verified is True
     assert solved.verdict == "REJECT"
@@ -104,12 +86,12 @@ def test_warp_softmax_matches_unshifted_spec():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("x", 4, n, revolta.ArrayKind.Input),
-            ("y", 4, n, revolta.ArrayKind.Output),
+            ("x", "in", n),
+            ("y", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("x"),
-            revolta.Param.array_ptr("y"),
+            {"ptr": "x"},
+            {"ptr": "y"},
         ],
     )
 
@@ -134,17 +116,17 @@ def test_tiled_matmul_matches_spec_across_tiles():
     config = build_config(
         block=(n, m, 1),
         arrays=[
-            ("A", 4, m * k, revolta.ArrayKind.Input),
-            ("B", 4, k * n, revolta.ArrayKind.Input),
-            ("C", 4, m * n, revolta.ArrayKind.Output),
+            ("A", "in", m * k),
+            ("B", "in", k * n),
+            ("C", "out", m * n),
         ],
         params=[
-            revolta.Param.array_ptr("A"),
-            revolta.Param.array_ptr("B"),
-            revolta.Param.array_ptr("C"),
-            revolta.Param.int(m),
-            revolta.Param.int(n),
-            revolta.Param.int(k),
+            {"ptr": "A"},
+            {"ptr": "B"},
+            {"ptr": "C"},
+            {"int": m},
+            {"int": n},
+            {"int": k},
         ],
     )
 
@@ -168,15 +150,15 @@ def test_fp32_sign_bit_mask_lifts_to_abs():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("a", 4, n, revolta.ArrayKind.Input),
-            ("b", 4, n, revolta.ArrayKind.Input),
-            ("out", 4, n, revolta.ArrayKind.Output),
+            ("a", "in", n),
+            ("b", "in", n),
+            ("out", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("a"),
-            revolta.Param.array_ptr("b"),
-            revolta.Param.array_ptr("out"),
-            revolta.Param.int(n),
+            {"ptr": "a"},
+            {"ptr": "b"},
+            {"ptr": "out"},
+            {"int": n},
         ],
     )
 
@@ -201,13 +183,13 @@ def test_fast_gelu_tanh_substitution_lifting():
     config = build_config(
         block=(n, 1, 1),
         arrays=[
-            ("x", 4, n, revolta.ArrayKind.Input),
-            ("y", 4, n, revolta.ArrayKind.Output),
+            ("x", "in", n),
+            ("y", "out", n),
         ],
         params=[
-            revolta.Param.array_ptr("x"),
-            revolta.Param.array_ptr("y"),
-            revolta.Param.int(n),
+            {"ptr": "x"},
+            {"ptr": "y"},
+            {"int": n},
         ],
     )
 

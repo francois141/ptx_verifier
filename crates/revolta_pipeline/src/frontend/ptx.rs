@@ -5,18 +5,20 @@ use revolta_common::logging::info;
 use revolta_common::timing::timed;
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::parse::Parser;
-use revolta_ptx_analysis::{AnalysisConfig, analyze};
+use revolta_ptx_analysis::{PtxAnalysisConfig, analyze};
 
 use super::Frontend;
 use crate::types::{FrontendError, KernelExecution, PtxFrontend};
 
 impl Frontend for PtxFrontend {
+    type Config = PtxAnalysisConfig;
+
     /// The default kernel is the module's first entry.
     fn execute(
         &self,
         source: &str,
         kernel: Option<&str>,
-        launch: AnalysisConfig,
+        config: PtxAnalysisConfig,
     ) -> Result<KernelExecution, FrontendError> {
         let ascii = source
             .as_bytes()
@@ -39,7 +41,7 @@ impl Frontend for PtxFrontend {
             kernel.unwrap_or("(first entry)")
         );
 
-        let (analysis, execute) = timed(|| analyze(&module, kernel, launch));
+        let (analysis, execute) = timed(|| analyze(&module, kernel, config));
         let analysis = analysis.map_err(|e| FrontendError::Analysis(e.to_string()))?;
 
         let parts = analysis.into_parts();
