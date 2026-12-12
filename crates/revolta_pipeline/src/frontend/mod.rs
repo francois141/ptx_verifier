@@ -5,14 +5,15 @@
 
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
+use revolta_common::logging::info;
 use revolta_common::timing::timed;
 use revolta_expr::lower::Lowering;
-use revolta_graph::GraphConclusion;
+use revolta_graph::{EventGraph, GraphConclusion, GraphReport, check_graph};
 use revolta_ptx_analysis::AnalysisConfig;
 
 use crate::aggregate::decide;
-use crate::kernel::check_extracted;
 use crate::solve::solve;
 use crate::types::{
     AmdFrontend, Decision, FrontendError, FrontendTimes, Isa, KernelEvidence, KernelExecution,
@@ -245,6 +246,22 @@ impl fmt::Display for SolveError {
 }
 
 impl std::error::Error for SolveError {}
+
+/// The graph branch's checks over an extracted event graph, and their wall time.
+fn check_extracted(graph: &EventGraph, execute_time: Duration) -> (GraphReport, Duration) {
+    info!(
+        "[analysis] event graph extracted in {:.3}s: {} events, trace {}",
+        execute_time.as_secs_f64(),
+        graph.events().len(),
+        graph.terminal()
+    );
+
+    info!("[graph] running the graph checks");
+    let (report, graph_time) = timed(|| check_graph(graph));
+    info!("[graph] checks done in {:.3}s", graph_time.as_secs_f64());
+
+    (report, graph_time)
+}
 
 /// `kernel`, else the one kernel of those `defined` lists, the kernels a source defines.
 fn kernel_name(

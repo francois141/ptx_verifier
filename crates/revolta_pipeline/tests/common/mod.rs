@@ -1,5 +1,5 @@
 //! Helpers shared by the end-to-end test crates: PTX loading, parsing, launch
-//! configs, running a kernel through `revolta_pipeline::verify_kernel` (the
+//! configs, running a kernel through `verify_kernel` (the
 //! analysis stage, then the graph branch), and output rendering; [`amd`] does the same for AMD
 //! kernels and [`trainium`] for NKI kernels.
 
@@ -10,8 +10,7 @@ pub mod trainium;
 
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::{AccessMode, AsyncOpKind, EventGraph, EventId, EventKind, ExecContext};
-use revolta_graph::{GraphConclusion, GraphReport};
-use revolta_pipeline::{KernelVerification, verify_kernel};
+use revolta_graph::{GraphConclusion, GraphReport, check_graph};
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;
 use revolta_ptx_analysis::frontend::parse::Parser;
@@ -83,7 +82,25 @@ impl Deref for Ptx {
     }
 }
 
-/// `verify_kernel`: the analysis stage, then the graph branch.
+/// A kernel's analysis artifacts and its graph branch's report.
+pub struct KernelVerification {
+    pub analysis: AnalysisResult,
+    pub graph: GraphReport,
+}
+
+/// One parsed PTX kernel through the analysis stage and the graph branch.
+pub fn verify_kernel(
+    module: &Module,
+    kernel: Option<&str>,
+    config: AnalysisConfig,
+) -> Result<KernelVerification, AnalysisError> {
+    let analysis = analyze(module, kernel, config)?;
+    let graph = check_graph(&analysis.graph);
+
+    Ok(KernelVerification { analysis, graph })
+}
+
+/// `verify_kernel` over a test kernel.
 pub fn verify(
     ptx: &Ptx,
     kernel: Option<&str>,

@@ -10,7 +10,7 @@ use revolta_pipeline::Spec;
 
 use crate::config::parse_u64_value;
 
-/// Resolve `verify`'s `spec` argument: a file path first (via `files`, for parse-error
+/// Resolve a `--spec` argument: a file path first (via `files`, for parse-error
 /// snippets), else inline spec text - but only when the file is missing; other I/O errors
 /// (permission denied, is a directory, ...) are reported directly.
 fn load_spec_source(files: &mut FileCache, arg: &str) -> Result<(String, Option<PathBuf>), String> {

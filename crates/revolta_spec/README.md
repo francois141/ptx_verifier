@@ -1,7 +1,7 @@
 # revolta_spec
 
 The textual spec language: a math description of what a kernel should
-compute. `revolta verify` checks a kernel against one.
+compute. `revolta solve --spec` checks a kernel against one.
 
 ```
 # relu.spec

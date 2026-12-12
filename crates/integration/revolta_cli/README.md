@@ -7,17 +7,12 @@ logic of its own.
 `src/main.rs` handles startup, logging, and dispatch. `src/cli.rs` defines the
 command tree and global options, while `src/commands/` groups each command's
 arguments and handler (with `solve` and `extract lean` sharing `kernel.rs`).
-Shared helpers live in `config.rs` (launch configuration), `ptx.rs` (PTX loading
-and analysis), `spec.rs` (specification loading), and `output.rs` (reports, exit
-codes, and expression output).
+Shared helpers live in `config.rs` (launch configuration), `spec.rs` (specification
+loading), and `output.rs` (reports, exit codes, and expression output).
 
 | command | does | exit |
 |---------|------|------|
-| `revolta parse <file> [--lower]` | syntax check; `--lower` also lowers each kernel entry, one `LOWERED`/`UNSUPPORTED` line each | 0 / 1 |
-| `revolta analyze <file> -k K ...` | analysis + the ten graph checks: prints the symbolic outputs, a per-instruction-kind profile (`--no-profile`), each check's verdict, any deadlock and the first failure; `GRAPH VERIFICATION: VERIFIED \| REJECTED \| UNKNOWN` | 0 / 1 / 2 |
-| `revolta compare <ref> <opt> --kernel1 .. --kernel2 .. --check-array A` | both kernels through both branches, then `decide`: `VERDICT: ACCEPT \| REJECT \| UNKNOWN` | 0 / 1 / 2 |
-| `revolta verify <file> <spec> -k K --dim N=..` | one kernel against a `.spec` (file or inline string), through both branches and `decide` | 0 / 1 / 2 |
-| `revolta solve <file> --spec SPEC --dim N=..` | PTX, AMD or Trainium kernel checked by the canonical solver | 0 / 1 / 2 |
+| `revolta solve <file> [--spec SPEC --dim N=..]` | PTX, AMD or Trainium kernel through its frontend and the graph checks; with a spec, its outputs checked by the canonical solver and `decide` (`VERDICT: ACCEPT \| REJECT \| UNKNOWN`), else `GRAPH VERIFICATION: VERIFIED \| REJECTED \| UNKNOWN` | 0 / 1 / 2 |
 | `revolta extract lean <file> --spec SPEC --dim N=.. -o challenge.lean` | graph checks followed by Lean proof obligations; requires a spec, including one supplied by `--config` | 0 / 1 |
 
 ## Flow of a command
@@ -34,26 +29,20 @@ the propositions still require proofs.
 ```
 clap args ──► LaunchArgs (shared, flattened) ──► AnalysisConfig
                                                       │
-       analyze: revolta_pipeline::verify_kernel ────────┤
-       compare: verify_kernel x2 + check_equivalence ─┤──► decide ──► print + exit code
-       verify:  verify_kernel + revolta_spec unfold ────┘
-                + check_equivalence
+       Isa::of_path(file).frontend().analyze ─────────┤
+       (+ the spec against the outputs, by the solver) ┴──► decide ──► print + exit code
 ```
 
-- **Launch flags** (shared by `analyze`/`compare`/`verify` via the flattened
+- **Launch flags** (shared by `solve`/`extract lean` via the flattened
   `LaunchArgs`): `-b/--block`, `-g/--grid`,
   `--array name:base:elem_width:len:in|out|inout|index`,
   `--param int:N|float:X|sym:name|ptr:array` (in declaration order), globals,
   dynamic shared size. `--config FILE` replaces them all with a JSON launch
   file (`revolta_ptx_analysis`'s `launch_file` format), whose `"kernel"` is the
-  default `--kernel` of `analyze`/`verify`. `compare` adds `--block2/--grid2`
-  for the optimized kernel.
+  default `--kernel` and whose `"spec"` the default `--spec`.
 - **Equivalence flags**: `--sample N`, `--verify-numeric`,
-  `--recycle-terms N`, `--iterations N`.
-- **Artifacts**: `analyze --emit-exprs FILE` (`.vexpr`) and `--dump-graph FILE`
-  (`revolta-graph 1`). `compare --exprs a.vexpr b.vexpr` or
-  `--dump-vcs`/`--from-dump` skip symbolic execution and run the equivalence
-  branch only.
+  `--recycle-terms N`, `--iterations N`, `--no-rewrites`.
+- **Artifacts**: `solve --emit-exprs FILE` writes the outputs as `.vexpr` text.
 - **Logs**: every run writes a `revolta_common::run_log` file (`--log-dir`,
   `--no-log-file`). Build with `--features logging` and pass
   `--log-level info` to narrate the stages. `solve --spec` prints each stage's seconds on
@@ -61,11 +50,11 @@ clap args ──► LaunchArgs (shared, flattened) ──► AnalysisConfig
   group, decide), the timings `revolta_tests`'s `benchmark/` plots.
 
 ```sh
-cargo run --release -p revolta_cli -- analyze relu.ptx -k relu -b 128 \
+cargo run --release -p revolta_cli -- solve relu.ptx -k relu -b 128 \
   --array x:0x10000:4:128:in --array out:0x20000:4:128:out \
   --param ptr:x --param ptr:out
 
-cargo run --release -p revolta_cli -- analyze relu.ptx --config relu.json
+cargo run --release -p revolta_cli -- solve relu.ptx --config relu.json
 ```
 
 See the top-level `README.md` for the full flag reference.

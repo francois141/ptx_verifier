@@ -7,9 +7,6 @@ built with maturin.
 
 | Function           | Input                          | What it does                                                              |
 |--------------------|--------------------------------|---------------------------------------------------------------------------|
-| `parse`            | PTX source                     | Checks the syntax.                                                        |
-| `analyze`          | PTX source                     | Runs the kernel and its graph checks; returns its outputs and stats.      |
-| `verify`           | PTX source + spec              | Checks the kernel's outputs against the spec.                             |
 | `solve`            | Kernel file (PTX, AMD, NKI)    | Checks the kernel against a spec with the canonical solver.               |
 | `extract_lean`     | Kernel file (PTX, AMD, NKI)    | Writes the kernel's claims as Lean propositions to prove.                 |
 | `prove_lean`       | Kernel file (PTX, AMD, NKI)    | Extracts the propositions, then has Claude Code prove them in Lean.       |
@@ -29,12 +26,9 @@ config.add_array(revolta.ArrayDef("out", 0x20000, 4, 4, revolta.ArrayKind.Output
 config.add_param(revolta.Param.array_ptr("in"))
 config.add_param(revolta.Param.array_ptr("out"))
 
-revolta.parse(ptx_source)
-result = revolta.analyze(ptx_source, config)
-
 spec = "dim N; array in[N]; array out[N]; out[i] = in[i];"
-v = revolta.verify(ptx_source, spec, config, dims={"N": 4})
-assert v.equivalent and v.mismatches == []
+result = revolta.solve("copy.ptx", config, spec=spec, dims={"N": 4})
+assert result.race_verified and result.verdict == "ACCEPT"
 ```
 
 `Config`, `ArrayDef`, `ArrayKind` and `Param` match the Rust launch config one to one.
@@ -167,8 +161,6 @@ logging.basicConfig(level=logging.INFO)
 | File         | Contents                                                      |
 |--------------|---------------------------------------------------------------|
 | `config.rs`  | `Config`, `ArrayDef`, `ArrayKind`, `Param`.                   |
-| `analyze.rs` | `parse` and `analyze`.                                        |
-| `verify.rs`  | `verify`.                                                     |
 | `solve.rs`   | `solve`.                                                      |
 | `extract.rs` | `extract_lean`.                                               |
 | `prove.rs`   | `prove_lean`, its verbose mode, and `check_lean_proof`.       |

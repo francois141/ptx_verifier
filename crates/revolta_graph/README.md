@@ -215,7 +215,7 @@ ld.shared.u32 %r1, [buf + 4*(tid^1)];
 st.global.u32 [out + 4*(tid^1)], %r1;
 ```
 
-`revolta analyze ex.ptx -k ex -b 2 ... --dump-graph ex.graph` writes:
+`EventGraph::dump` of its graph (two threads) is:
 
 ```
 object o0 named-barrier 0 init=- inval=-

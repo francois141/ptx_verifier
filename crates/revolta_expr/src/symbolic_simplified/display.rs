@@ -273,8 +273,8 @@ impl ExprArena {
             Err(_) => format!(
                 "<expression exceeds {}MB when printed - likely heavy internal \
                  sharing in this unmemoized display path; pass --print-outputs 0 \
-                 to skip printing, or use 'revolta verify'/'revolta compare', which \
-                 check equivalence without ever formatting raw expressions>",
+                 to skip printing, or give 'revolta solve' a spec, which checks \
+                 equivalence without ever formatting raw expressions>",
                 MAX_DISPLAY_BYTES / (1024 * 1024)
             ),
         }

@@ -11,7 +11,6 @@ use revolta_equivalence::check::{EquivCheckOptions, EquivCheckReport};
 use revolta_expr::{FullOutputs, SymbolicOutputs};
 use revolta_graph::{Deadlock, EventGraph, GraphReport, PropertySummary};
 use revolta_lean::{Claim, ClaudeCode, Domain, LeanProof, ToolServer};
-use revolta_ptx_analysis::AnalysisResult;
 use revolta_spec::{InstantiateErrorKind, OutputSpec, SpecEnv};
 
 // =========================================================================
@@ -141,20 +140,6 @@ pub struct PtxFrontend;
 pub struct AmdFrontend;
 
 pub struct NkiFrontend;
-
-// =========================================================================
-// One PTX kernel through the graph branch
-// =========================================================================
-
-/// A kernel's analysis artifacts and its graph branch's report.
-pub struct KernelVerification {
-    pub analysis: AnalysisResult,
-    pub graph: GraphReport,
-
-    /// Lowering and symbolic execution, and the graph checks, as `FrontendTimes` counts them.
-    pub execute_time: Duration,
-    pub graph_time: Duration,
-}
 
 // =========================================================================
 // Solvers against a spec

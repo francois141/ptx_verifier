@@ -1,13 +1,13 @@
 //! NVIDIA PTX: `revolta_ptx_analysis`'s abstract interpreter, which records the event graph of
 //! its candidate execution.
 
+use revolta_common::logging::info;
 use revolta_common::timing::timed;
-use revolta_ptx_analysis::AnalysisConfig;
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::parse::Parser;
+use revolta_ptx_analysis::{AnalysisConfig, analyze};
 
 use super::Frontend;
-use crate::kernel::analyze_timed;
 use crate::types::{FrontendError, KernelExecution, PtxFrontend};
 
 impl Frontend for PtxFrontend {
@@ -34,8 +34,13 @@ impl Frontend for PtxFrontend {
             span: e.span,
         })?;
 
-        let (analysis, execute) = analyze_timed(&module, kernel, launch)
-            .map_err(|e| FrontendError::Analysis(e.to_string()))?;
+        info!(
+            "[analysis] kernel '{}': computing the candidate execution and extracting its event graph",
+            kernel.unwrap_or("(first entry)")
+        );
+
+        let (analysis, execute) = timed(|| analyze(&module, kernel, launch));
+        let analysis = analysis.map_err(|e| FrontendError::Analysis(e.to_string()))?;
 
         let parts = analysis.into_parts();
 

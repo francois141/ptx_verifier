@@ -1,11 +1,11 @@
 //! Aggregation over real kernels: both branches run on the analysis stage's artifacts and only
 //! `decide` combines them.
 
+use crate::common::{KernelVerification, verify_kernel};
 use revolta_equivalence::check::EquivCheckOptions;
 use revolta_graph::{GraphConclusion, Property, Verdict as PropertyVerdict};
 use revolta_pipeline::{
-    Decision, EquivalenceVerdict, KernelEvidence, KernelVerification, Verdict, check_equivalence,
-    decide, verify_kernel,
+    Decision, EquivalenceVerdict, KernelEvidence, Verdict, check_equivalence, decide,
 };
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;

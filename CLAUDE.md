@@ -85,7 +85,7 @@ dev-dependency `revolta_spec` only), while every kernel-driven test is end-to-en
 kernel in its outcome folder: `success/`, `check_failure/` (a graph check rejects it),
 `execution_error/` (lowering or execution rejects it, or it deadlocks), and PTX's
 `negative_equivalence/` and `soundness/`): `common::check` runs
-`revolta_pipeline::verify_kernel`, race and deadlock tests assert on the failed
+`common::verify_kernel` (the analysis, then `check_graph`), race and deadlock tests assert on the failed
 property's typed witness, and every kernel run expected to complete must
 conclude `Verified` (not merely unrejected) before its symbolic outputs are
 compared with the kernel's `.out` file
@@ -291,7 +291,7 @@ named dims; `instantiate` gives the dims values; `spec.rs` holds the result.
 Mathematical specs: an output array as a formula over other arrays
 (`OutputSpec`, `SpecExpr`, `Shape`, `SpecEnv`), unfolded by `unfold` into a
 `FullOutputs` with the full arena's constructors (callers `lower()` it), so a kernel checks
-against a spec exactly like against a second kernel (`revolta verify`).
+against a spec exactly like against a second kernel (`revolta solve --spec`).
 `extract_expressions_from_spec(source, dims)` runs parse, instantiate and unfold
 in one call (every element; `ExtractError` names the failed stage). A `sum`/`max`
 range is `start..end` over `IndexExpr`s of dims and enclosing variables
@@ -356,15 +356,14 @@ crate-level docs in `lib.rs` are the contract.
   ordering policy orders the two.
 - `EventGraph::validate` checks the representation invariants (every typed
   edge runs forward in trace order, so the relation is acyclic);
-  `EventGraph::dump` is the deterministic `revolta-graph 1` text form
-  (`revolta analyze --dump-graph FILE`).
+  `EventGraph::dump` is the deterministic `revolta-graph 1` text form.
 
 ## Crate: revolta_ptx_analysis
 
 **Path**: `crates/frontend/revolta_ptx_analysis/`
 
 Every module but `frontend` is private: `lib.rs` re-exports the whole API (`analyze`,
-`AnalysisResult`, `AnalysisParts`, `AnalysisError`, `lower_entries`, `write_op_counts`, the
+`AnalysisResult`, `AnalysisParts`, `AnalysisError`, the
 `AnalysisConfig` types, `EvalError`, `ClcMisuse`, `OutputsUnavailable`,
 `Stats`, `ThreadId`, `LowerError`), so rustc flags any code it does not
 reach. Other crates import from the root (`revolta_ptx_analysis::AnalysisConfig`).
@@ -500,7 +499,7 @@ racing another thread's use of the object keeps its witness.
 
 - `config.rs` - `AnalysisConfig`: launch dims, the analyzed block `cta` (default (0, 0, 0); `%ctaid`/`%clusterid` read it), positional `ParamValue`s (int/float/symbolic-float/array-pointer), `ArrayDef`s (`Input`/`Output`/`InputOutput`/`IndexInput`), module-global values, dynamic shared size
 - `config.rs`'s `float_arrays` records each float-`dtype` array's element type (from the launch file): a concrete bit pattern stored to such an output reads back as that float (TensorRT-LLM's `0xff800000` masked logit)
-- `launch_file.rs` - `LaunchFile::from_json`: the JSON launch file (`revolta analyze --config FILE`) to the kernel it names + a validated `AnalysisConfig`; an optional `cluster` must be 1x1x1 (the PTX of a cluster launch need not declare it); arrays by `dtype`/`shape`, auto-laid out on 64 KiB boundaries unless given a `base`; params `{"int"|"float"|"sym"|"ptr": ...}` with an optional reader-only `name`; unknown keys are errors
+- `launch_file.rs` - `LaunchFile::from_json`: the JSON launch file (`revolta solve --config FILE`) to the kernel it names + a validated `AnalysisConfig`; an optional `cluster` must be 1x1x1 (the PTX of a cluster launch need not declare it); arrays by `dtype`/`shape`, auto-laid out on 64 KiB boundaries unless given a `base`; params `{"int"|"float"|"sym"|"ptr": ...}` with an optional reader-only `name`; unknown keys are errors
 - No behavior depends on the module's `.target` directive (recorded in the
   graph's `Provenance` only): every kernel is analyzed and checked as on
   Blackwell, so the proxy-order check always runs
@@ -514,8 +513,6 @@ racing another thread's use of the object keeps its witness.
 - `eval/record.rs` records the graph at the interpreter's effect and sync
   points (`AccessOrigin` tags async effects); its `Recording` bookkeeping is
   never read by execution.
-- `write_op_counts(out, label, counts)` - the profile-table formatter `revolta`
-  prints
 
 ### Logging (`revolta_common::logging`)
 
@@ -528,7 +525,7 @@ fraction-equality escalation (debug) in `revolta_equivalence`; the stages at
 info, tagged `[analysis]`/`[graph]`/`[equivalence]`: graph extraction and
 the equivalence branch in `revolta_pipeline`, each of the ten checks (start,
 verdict, duration) in `check_graph`. `cargo run -p revolta_cli
---features logging -- --log-level info analyze ...` narrates a run.
+--features logging -- --log-level info solve ...` narrates a run.
 
 ## Crate: revolta_amd_analysis
 
@@ -1167,9 +1164,7 @@ none turns an unsupported case into `Pass`. Reads only the rest of `revolta_grap
 
 **Path**: `crates/revolta_pipeline/`
 
-The integration point: `verify_kernel(module, kernel, config)` (analysis stage
-+ the graph branch's ten checks),
-each `Isa`'s `Frontend` (`frontend/`: a frontend only `execute`s a kernel into a
+The integration point: each `Isa`'s `Frontend` (`frontend/`: a frontend only `execute`s a kernel into a
 `KernelExecution`, its outputs and unchecked event graph; `analyze` and `solve`, on
 `dyn Frontend` and so the same for every ISA, check that graph and lower the outputs into a
 `KernelRun { outputs, graph, report, times }`),
@@ -1316,8 +1311,7 @@ from any producer - in memory, from a `.vcdump`, or from `.vexpr` text.
   elements for each array the caller names (both sides must have each
   named array with identical index sets; unnamed arrays are not compared
   - FlashAttention's optimized-only `l`/`m` exports rely on this; an
-  empty list is an error). Callers supply the list explicitly: the CLI
-  requires it on the command line (`--check-array`).
+  empty list is an error). Callers supply the list explicitly.
   `sampled_elements(paired, sample)` flattens the paired footprints to
   each array's sampled prefix - the one definition of *which* elements
   get checked
@@ -1347,7 +1341,7 @@ from any producer - in memory, from a `.vcdump`, or from `.vexpr` text.
 
 - `VcDump { reference, optimized }` (two `SymbolicOutputs`, wire-identical
   to the former `VcSnapshot`s) - serde-serializable arena + output footprint, the
-  payload of `revolta compare --dump-vcs`/`--from-dump`; `validate()` checks
+  payload of a `.vcdump` file (`examples/canon_order.rs` reads one); `validate()` checks
   every id (in bounds and children-before-parents) so a corrupt dump errors
   instead of panicking. The arena's serde impls are plain derives over
   `IdVec` via `id_collections`'s `serde` feature (wire-identical to `Vec`,
@@ -1386,7 +1380,7 @@ The paper's canonicalizer, in Rust:
   bounds trade re-canonicalization time for bounded memory.
 - `numeric.rs` - the f64 oracle: seeded random inputs, memoized DAG eval
   keeping `Int` distinct from `Real`; `verify_verdict` confirms EQUIV/DIFF
-  claims (`revolta compare --verify-numeric`). A real reaching an integer-only
+  claims (`revolta solve --verify-numeric`). A real reaching an integer-only
   op (`NumericError::NonInteger`: bitwise, rem, symbolic index) neither
   confirms a difference nor refutes a proof. Agreement at random points ⇒
   equality almost surely for this fragment (the paper's own Schwartz-Zippel
@@ -1427,25 +1421,15 @@ is private; `lib.rs` re-exports the API.
 
 Commands:
 
-- `revolta parse <file>` - Check syntax; `--lower` also lowers every kernel entry (`lower_entries`), one `LOWERED`/`UNSUPPORTED <kernel>: <error>` line each (exit 1 if any fails), which `revolta_tests`'s `ptx/extraction/survey.py` counts
-- `revolta analyze <file> -k <kernel> -b 32,4 -g 1,2 --array name:base:width:len:kind --param ptr:name ...` - Run the analysis stage and the graph branch: print output expressions (+ a per-instruction-kind profile; `--no-profile` to skip), every graph check's verdict (with its algorithm), the trace's deadlock and the first failure; `GRAPH VERIFICATION: VERIFIED|REJECTED|UNKNOWN` (exit 0/1/2); `--emit-exprs FILE` writes the outputs as `.vexpr` text, `--dump-graph FILE` the event graph; `--config FILE` (any command taking launch flags) replaces the launch flags with a JSON launch file, whose `"kernel"` is the default `--kernel`
-- `revolta compare <ref.ptx> <opt.ptx> --kernel1 .. --kernel2 .. --check-array out` - Two-kernel
-  equivalence check (launch flags shared with `analyze` via a flattened
-  `LaunchArgs`; `--block2`/`--grid2` override the optimized kernel's dims).
-  `--check-array NAME` (repeatable, required) names the output arrays to
-  check - the explicit `paired_elements` list, checked against the
-  declared config before execution and by `paired_elements` after.
-  `--iterations N` (default 1), `--dump-vcs`/`--from-dump` (the
-  `revolta_equivalence::vc_dump` format). `--exprs` reads FILE1/
-  FILE2 as `.vexpr` files instead (e.g. from `analyze --emit-exprs`): no PTX,
-  no symbolic execution. With kernel inputs both branches run and `decide`
-  prints `VERDICT: ACCEPT|REJECT|UNKNOWN` with its evidence
-  (exit 0/1/2; a sampled check's ACCEPT covers only the elements it compared,
-  as its evidence states); expression inputs
-  (`--exprs`, `--from-dump`) run the equivalence branch only and exit 0 only
-  when every checked element is proved equivalent.
-- `revolta verify <file> <spec>` - one kernel against a spec, through both
-  branches and `decide` (exit 0/1/2).
+- `revolta solve <file>` - a PTX, AMD or NKI kernel (by its extension) through its
+  `Frontend` and the graph checks: prints its outputs (`--print-outputs N`), every graph
+  check's verdict, any deadlock; with `--spec` (or the launch file's `"spec"`) and its
+  `--dim`s, the canonical solver checks the outputs and `decide` prints `VERDICT:
+  ACCEPT|REJECT|UNKNOWN` (exit 0/1/2), else `GRAPH VERIFICATION: VERIFIED|REJECTED|UNKNOWN`.
+  `--emit-exprs FILE` writes the outputs as `.vexpr` text; `--config FILE` replaces the
+  launch flags with a JSON launch file, whose `"kernel"` is the default `--kernel`.
+- `revolta extract lean <file> --spec ..` - the graph checks, then the Lean challenge
+  (`-o FILE`, `--tolerance Q`, `--input-bound Q`).
 
 Every run writes a `revolta_common::run_log` file (`--log-dir`/
 `--no-log-file`).

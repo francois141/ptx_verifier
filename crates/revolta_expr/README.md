@@ -189,8 +189,7 @@ out "out" 0 n2
 
 Reading rebuilds nodes exactly as written (no folding) and validates them.
 The writer matches exhaustively over `ExprNode`, so a new node kind cannot be
-added without a text form. `revolta analyze --emit-exprs` writes this format and
-`revolta compare --exprs` reads it.
+added without a text form. `revolta solve --emit-exprs` writes this format.
 
 Lean challenge generation lives in [`revolta_lean`](../backend/revolta_lean/README.md).
 

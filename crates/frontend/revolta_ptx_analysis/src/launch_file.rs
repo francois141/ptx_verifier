@@ -1,5 +1,5 @@
 //! The JSON launch file: one kernel launch, written to be read by people
-//! (`revolta analyze --config FILE`).
+//! (`revolta solve --config FILE`).
 //!
 //! ```json
 //! {

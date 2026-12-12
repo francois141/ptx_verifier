@@ -1,4 +1,4 @@
-//! The `.vcdump` on-disk format of `revolta compare`: a 14-byte header (magic +
+//! The `.vcdump` on-disk format: a 14-byte header (magic +
 //! version), checked before decoding, then a bincode (fixint little-endian) payload whose ids
 //! are validated on load, so a truncated, foreign or corrupt file errors instead of panicking.
 
@@ -9,8 +9,7 @@ use bincode::Options;
 use revolta_expr::SymbolicOutputs;
 
 /// The reference and optimized kernels' verification conditions, as persisted to `.vcdump`
-/// files by `revolta compare --dump-vcs` and reloaded by `--from-dump`;
-/// the on-disk format is this module's. Each side has the same wire layout as the former
+/// files; the on-disk format is this module's. Each side has the same wire layout as the former
 /// `VcSnapshot` (`arena`, then `outputs`), so older dumps still load.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct VcDump {

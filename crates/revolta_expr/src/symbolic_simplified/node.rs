@@ -650,7 +650,7 @@ impl ExprNode {
 // =========================================================================
 
 /// Arena-based storage for expression nodes, referenced by copyable `ExprId` handles. The serde
-/// impls are the `--dump-vcs`/`--from-dump` format: `IdVec` encodes exactly like a `Vec`,
+/// impls are the `.vcdump` format (`revolta_equivalence::vc_dump`): `IdVec` encodes exactly like a `Vec`,
 /// serialized in place (no transient clone of GiB-scale arenas).
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct ExprArena {

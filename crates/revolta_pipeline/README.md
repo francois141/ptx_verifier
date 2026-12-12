@@ -6,7 +6,7 @@ with its two branches and combines their results into a verdict.
 ```
 analysis (revolta_ptx_analysis::analyze) ──► AnalysisResult { symbolic outputs, event graph, provenance }
    ├─ equivalence branch: symbolic outputs only  ──► EquivalenceVerdict    (equivalence.rs)
-   └─ graph branch: event graph only, ten checks ──► GraphReport           (kernel.rs)
+   └─ graph branch: event graph only, ten checks ──► GraphReport           (frontend/)
                                     aggregation (decide) ──► ACCEPT / REJECT / UNKNOWN   (aggregate.rs)
 ```
 
@@ -15,10 +15,6 @@ artifacts and never call each other or the stage.
 
 ## API
 
-- **`verify_kernel(module, kernel, config) -> KernelVerification`**
-  (`kernel.rs`): runs the analysis, then `revolta_graph::check_graph` on its
-  graph. Returns the analysis result with the graph report, and how long each took
-  (`execute_time`, `graph_time`).
 - **`Frontend`** (`frontend/`), one per `Isa` (`Isa::frontend()`): a frontend implements only
   `execute`, which runs a kernel into a `KernelExecution` (its outputs and its unchecked event
   graph). `analyze` and `solve` are defined once, on `dyn Frontend`, so every ISA goes through

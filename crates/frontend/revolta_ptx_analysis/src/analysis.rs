@@ -154,21 +154,6 @@ pub fn module_vars(module: &Module) -> Vec<VarDecl> {
         .collect()
 }
 
-/// Each kernel entry of `module`, in source order, with whether it lowers.
-pub fn lower_entries(module: &Module) -> Vec<(String, Result<(), LowerError>)> {
-    let vars = module_vars(module);
-    module
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            TopLevelItem::Entry(f) => {
-                Some((f.name.to_string(), lower_function(f, &vars).map(drop)))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// Lower one kernel and run one candidate execution of CTA (0,0,0) under `config`.
 pub fn analyze(
     module: &Module,
@@ -219,25 +204,4 @@ fn provenance(
             .collect(),
         instructions,
     }
-}
-
-/// Write a per-instruction-kind execution profile (`AnalysisResult::op_counts`),
-/// most-executed first.
-pub fn write_op_counts(
-    out: &mut dyn std::io::Write,
-    label: &str,
-    counts: &BTreeMap<&'static str, u64>,
-) -> std::io::Result<()> {
-    if counts.is_empty() {
-        return Ok(());
-    }
-    let total: u64 = counts.values().sum();
-    let mut entries: Vec<_> = counts.iter().collect();
-    entries.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-    writeln!(out, "{} profile:", label)?;
-    for (kind, count) in entries {
-        let pct = 100.0 * *count as f64 / total as f64;
-        writeln!(out, "  {:<16} {:>10}  ({:>5.1}%)", kind, count, pct)?;
-    }
-    Ok(())
 }

@@ -73,8 +73,8 @@ Agreement at random points means equality almost surely for this fragment
 ## VC dumps (`vc_dump.rs`)
 
 `VcDump { reference, optimized }` is a serialized pair of `SymbolicOutputs`, so
-symbolic execution can be skipped on later runs (`revolta compare --dump-vcs` /
-`--from-dump`). The format is the `REVOLTAVCD` magic, a u16 major/minor version,
+symbolic execution can be skipped on later runs (`examples/canon_order.rs` reads
+one). The format is the `REVOLTAVCD` magic, a u16 major/minor version,
 and a bincode payload with decode allocations capped. `validate()` runs on load,
 so a corrupt dump errors instead of panicking.
 

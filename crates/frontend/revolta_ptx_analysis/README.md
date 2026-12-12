@@ -107,8 +107,7 @@ aborts the run with `EvalError::MbarrierCountOutOfRange`.
 A `.reg` redeclared in a nested `{}` block is renamed for that block first (`lower/scopes.rs`),
 so the flat register table sees PTX's block scoping. Every cluster holds one CTA: `.maxclusterrank` allows it, a `.reqnctapercluster` of several
 CTAs is a `LowerError`, and `.explicitcluster` (or `.reqnctapercluster`) makes the program's
-`ClusterLaunch` explicit, which `%is_explicit_cluster` reads. `lower_entries` lowers every
-kernel entry of a module without running it (`revolta parse --lower`).
+`ClusterLaunch` explicit, which `%is_explicit_cluster` reads.
 `griddepcontrol` lowers to `Nop`s: Revolta runs one grid, as if its prerequisite grids had
 completed before launch.
 `barrier.cluster.arrive{.release|.relaxed}` and `barrier.cluster.wait{.acquire}` (PTX ISA
@@ -195,7 +194,7 @@ rejects ambiguous configs. Symbol identity comes only from config names, never
 from PTX register names.
 
 `launch_file.rs`: `LaunchFile::from_json` reads a JSON launch file (`revolta
-analyze --config`) into the kernel it names and a validated
+solve --config`) into the kernel it names and a validated
 `AnalysisConfig`. Arrays take a `dtype` and a `shape` and are laid
 out on 64 KiB boundaries unless given a `base`; params are `{"int": N}`,
 `{"float": X}`, `{"sym": name}` or `{"ptr": array}` with an optional `name`
@@ -203,9 +202,8 @@ label; unknown keys are errors. The module docs give the full format.
 
 ## Module layout
 
-Every module but `frontend` is private. `lib.rs` re-exports the public API (`analyze`, `lower_entries`,
-`AnalysisResult`, `AnalysisConfig`, `EvalError`, `LowerError`, `Stats`,
-`write_op_counts`, ...), so dead code is flagged by rustc. Logging (barrier
+Every module but `frontend` is private. `lib.rs` re-exports the public API (`analyze`,
+`AnalysisResult`, `AnalysisConfig`, `EvalError`, `LowerError`, `Stats`, ...), so dead code is flagged by rustc. Logging (barrier
 fires, deadlocks, launch stats) is behind the `logging` feature.
 
 ## Tests

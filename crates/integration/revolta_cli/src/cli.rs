@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::commands::{AnalyzeArgs, CompareArgs, ExtractLeanArgs, SolveArgs, VerifyArgs};
+use crate::commands::{ExtractLeanArgs, SolveArgs};
 
 /// Log level for controlling output verbosity
 #[cfg(feature = "logging")]
@@ -38,7 +38,7 @@ impl From<LogLevel> for log::LevelFilter {
 
 #[derive(Parser)]
 #[command(name = "revolta")]
-#[command(about = "The Revolta PTX analysis engine.")]
+#[command(about = "The Revolta kernel analysis engine.")]
 #[command(version)]
 pub(crate) struct Cli {
     #[command(subcommand)]
@@ -60,31 +60,6 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// Parse a PTX file and check for syntax errors
-    Parse {
-        /// PTX file to parse
-        file: PathBuf,
-
-        /// Also lower every kernel entry, printing `LOWERED <kernel>` or
-        /// `UNSUPPORTED <kernel>: <error>` per entry (exit 1 if any does not lower)
-        #[arg(long)]
-        lower: bool,
-    },
-
-    /// Symbolically execute a kernel: detect races/deadlocks and print the
-    /// symbolic output tensors
-    Analyze(AnalyzeArgs),
-
-    /// Check two kernels for semantic equivalence (each is also checked for
-    /// data races/deadlocks). Arrays/params/globals are shared by both
-    /// kernels unless a `--block2`/`--grid2` override is given.
-    Compare(CompareArgs),
-
-    /// Check one kernel against a math spec (and for races/deadlocks). SPEC is a `.spec` path, or
-    /// inline spec source if no such file exists; every array with a spec output equation must be a
-    /// declared output array of the kernel.
-    Verify(VerifyArgs),
-
     /// Run a kernel through the interpreter its extension names (`.ptx` NVIDIA PTX, `.s` AMD
     /// gfx950 assembly, `.py` Trainium NKI) and, given a spec, check its outputs against it with
     /// the canonical solver.

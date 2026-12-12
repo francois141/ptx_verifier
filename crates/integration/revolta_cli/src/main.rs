@@ -1,13 +1,10 @@
-//! Revolta CLI - PTX analysis tool: `parse <file>` (syntax check), `analyze <file>` (symbolically
-//! execute one kernel), `compare <file1> <file2>` (equivalence), `verify <file>` (against a spec),
-//! `solve <file>` (any ISA's kernel, optionally checked against a spec),
+//! Revolta CLI: `solve <file>` (any ISA's kernel, optionally checked against a spec) and
 //! `extract lean <file>` (graph checks followed by Lean proof obligations).
 
 mod cli;
 mod commands;
 mod config;
 mod output;
-mod ptx;
 mod spec;
 
 use std::process::ExitCode;
@@ -16,16 +13,12 @@ use clap::Parser;
 use revolta_common::run_log;
 
 use cli::{Cli, Commands, ExtractFormat};
-use commands::{cmd_analyze, cmd_compare, cmd_extract_lean, cmd_parse, cmd_solve, cmd_verify};
+use commands::{cmd_extract_lean, cmd_solve};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
     let command_name = match &cli.command {
-        Commands::Parse { .. } => "parse",
-        Commands::Analyze(_) => "analyze",
-        Commands::Compare(_) => "compare",
-        Commands::Verify(_) => "verify",
         Commands::Solve(_) => "solve",
         Commands::Extract { .. } => "extract lean",
     };
@@ -40,10 +33,6 @@ fn main() -> ExitCode {
         .init();
 
     let code = match cli.command {
-        Commands::Parse { file, lower } => cmd_parse(&file, lower),
-        Commands::Analyze(args) => cmd_analyze(args, &mut log),
-        Commands::Compare(args) => cmd_compare(args, &mut log),
-        Commands::Verify(args) => cmd_verify(args, &mut log),
         Commands::Solve(args) => cmd_solve(args, &mut log),
         Commands::Extract {
             format: ExtractFormat::Lean(args),

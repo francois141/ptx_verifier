@@ -5,9 +5,8 @@ use std::path::PathBuf;
 use clap::Args;
 use revolta_ptx_analysis::{AnalysisConfig, ArrayDef, ArrayKind, LaunchFile, ParamValue};
 
-/// Launch configuration shared by `analyze`, `compare` and `verify` (flattened into each, so
-/// they cannot drift apart). For `compare` it describes the reference kernel; `--block2`/`--grid2`
-/// override the optimized kernel's dims.
+/// Launch configuration shared by `solve` and `extract lean` (flattened into each, so they
+/// cannot drift apart).
 #[derive(Args)]
 pub(crate) struct LaunchArgs {
     /// JSON launch file in place of the flags below: block, grid, arrays, params, globals and
@@ -137,22 +136,6 @@ pub(crate) fn launch_config(launch: &LaunchArgs) -> Result<LaunchFile, String> {
         spec.path = dir.join(&spec.path);
     }
     Ok(file)
-}
-
-/// `launch_config` for `command`, which never reads a spec from the launch file.
-pub(crate) fn launch_config_without_spec(
-    launch: &LaunchArgs,
-    command: &str,
-) -> Result<LaunchFile, String> {
-    let file = launch_config(launch)?;
-    match &file.spec {
-        Some(spec) => Err(format!(
-            "the launch file names spec {}, which `revolta {command}` does not read: check it with \
-             `revolta solve`, or drop its \"spec\" and \"dims\"",
-            spec.path.display()
-        )),
-        None => Ok(file),
-    }
 }
 
 fn build_config(input: &LaunchArgs) -> Result<AnalysisConfig, String> {

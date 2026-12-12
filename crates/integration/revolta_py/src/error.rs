@@ -1,5 +1,5 @@
-//! Conversion from Revolta's Rust error types to Python exceptions. Parse errors span in-memory
-//! source (no file for a `FileCache`), so this renders its own plain-text "line N, col M" +
+//! Conversion from Revolta's Rust error types to Python exceptions. Parse errors span the
+//! source text (no file for a `FileCache`), so this renders its own plain-text "line N, col M" +
 //! source line + caret snippet instead of `revolta_common::report`'s ANSI formatter.
 
 use pyo3::PyErr;
@@ -10,8 +10,6 @@ use revolta_common::report::{Position, position};
 use revolta_common::span::Span;
 use revolta_graph::{Deadlock, Property, PropertySummary};
 use revolta_pipeline::FrontendError;
-use revolta_ptx_analysis::AnalysisError;
-use revolta_ptx_analysis::frontend::parse::ParseError;
 
 create_exception!(
     revolta,
@@ -32,7 +30,7 @@ create_exception!(
     "A thread can be blocked forever: no barrier or warp group releases it."
 );
 
-/// Render a title + message + optional span into `parse_error_to_py`'s
+/// Render a title + message + optional span into the
 /// plain-text "line N, col M" + source line + caret format, against the
 /// in-memory source the span indexes into.
 fn format_located(source: &str, title: &str, message: Option<&str>, span: Option<Span>) -> String {
@@ -54,26 +52,12 @@ fn format_located(source: &str, title: &str, message: Option<&str>, span: Option
     text
 }
 
-pub fn parse_error_to_py(source: &str, err: &ParseError) -> PyErr {
-    let text = format_located(
-        source,
-        err.error.title(),
-        err.error.message().as_deref(),
-        err.span,
-    );
-    RevoltaError::new_err(text)
-}
-
 /// Spec-language parse errors only implement `Display` (no `title()`/`message()`),
 /// so this uses a fixed title and the `Display` text as the message, as the CLI does.
 pub fn spec_parse_error_to_py(source: &str, err: &revolta_spec::parse::ParseError) -> PyErr {
     let message = err.error.to_string();
     let text = format_located(source, "spec parse error", Some(&message), err.span);
     RevoltaError::new_err(text)
-}
-
-pub fn analysis_error_to_py(err: AnalysisError) -> PyErr {
-    RevoltaError::new_err(err.to_string())
 }
 
 /// The exception for a kernel whose event graph failed `failed`, or whose trace `deadlock`ed:
