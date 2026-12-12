@@ -4,8 +4,8 @@
 use revolta_equivalence::check::EquivCheckOptions;
 use revolta_graph::{GraphConclusion, Property, Verdict as PropertyVerdict};
 use revolta_pipeline::{
-    Decision, EquivalenceVerdict, GraphBranch, KernelEvidence, KernelVerification, Verdict,
-    check_equivalence, decide, verify_kernel,
+    Decision, EquivalenceVerdict, KernelEvidence, KernelVerification, Verdict, check_equivalence,
+    decide, verify_kernel,
 };
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::ast::Module;
@@ -109,11 +109,11 @@ fn decide_pair(
     let kernels = [
         KernelEvidence {
             label: "reference",
-            graph: GraphBranch::Checked(&a.graph),
+            report: &a.graph,
         },
         KernelEvidence {
             label: "optimized",
-            graph: GraphBranch::Checked(&b.graph),
+            report: &b.graph,
         },
     ];
     decide(eq, &kernels)

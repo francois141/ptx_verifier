@@ -82,17 +82,9 @@ pub fn analysis_error_to_py(err: AnalysisError) -> PyErr {
 /// witness.
 pub fn graph_failure_to_py(failed: &[PropertySummary], deadlock: Option<&Deadlock>) -> PyErr {
     let message = deadlock
-        .map(|d| {
-            format!(
-                "the trace deadlocked with {} blocked thread(s)",
-                d.blocked.len()
-            )
-        })
+        .map(ToString::to_string)
         .into_iter()
-        .chain(failed.iter().map(|s| match s.findings.first() {
-            Some(witness) => format!("{} failed: {}", s.property.name(), witness),
-            None => format!("{} failed", s.property.name()),
-        }))
+        .chain(failed.iter().map(ToString::to_string))
         .collect::<Vec<_>>()
         .join("; ");
     if failed.iter().any(|s| s.property == Property::Conflicts) {

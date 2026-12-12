@@ -1,25 +1,23 @@
-//! NVIDIA PTX: `revolta_ptx_analysis`'s abstract interpreter, then the graph branch's checks over
-//! the event graph it records.
+//! NVIDIA PTX: `revolta_ptx_analysis`'s abstract interpreter, which records the event graph of
+//! its candidate execution.
 
+use revolta_common::timing::timed;
 use revolta_ptx_analysis::AnalysisConfig;
 use revolta_ptx_analysis::frontend::ascii::AsAscii;
 use revolta_ptx_analysis::frontend::parse::Parser;
 
-use super::{Frontend, FrontendError, GraphEvidence, KernelRun, Solvers};
-use crate::kernel::verify_kernel;
-use crate::stages::{FrontendTimes, timed};
-
-pub struct PtxFrontend;
+use super::Frontend;
+use crate::kernel::analyze_timed;
+use crate::types::{FrontendError, KernelExecution, PtxFrontend};
 
 impl Frontend for PtxFrontend {
     /// The default kernel is the module's first entry.
-    fn analyze(
+    fn execute(
         &self,
         source: &str,
         kernel: Option<&str>,
         launch: AnalysisConfig,
-        solvers: Solvers,
-    ) -> Result<KernelRun, FrontendError> {
+    ) -> Result<KernelExecution, FrontendError> {
         let ascii = source
             .as_bytes()
             .as_ascii_slice()
@@ -36,23 +34,16 @@ impl Frontend for PtxFrontend {
             span: e.span,
         })?;
 
-        let verified = verify_kernel(&module, kernel, launch)
+        let (analysis, execute) = analyze_timed(&module, kernel, launch)
             .map_err(|e| FrontendError::Analysis(e.to_string()))?;
-        let parts = verified.analysis.into_parts();
 
-        Ok(KernelRun::new(
-            parts.outputs.map_err(|why| why.to_string()),
-            GraphEvidence::Checked {
-                graph: Box::new(parts.graph),
-                report: Box::new(verified.graph),
-            },
-            FrontendTimes {
-                parse,
-                execute: verified.execute_time,
-                graph: verified.graph_time,
-                lift: Default::default(),
-            },
-            solvers,
-        ))
+        let parts = analysis.into_parts();
+
+        Ok(KernelExecution {
+            outputs: parts.outputs.map_err(|why| why.to_string()),
+            graph: parts.graph,
+            parse,
+            execute,
+        })
     }
 }

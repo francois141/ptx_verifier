@@ -130,7 +130,7 @@ pub(crate) fn cmd_verify(args: VerifyArgs, log: &mut run_log::RunLog) -> ExitCod
                 },
                 &[side.evidence()],
             );
-            log.record(&format!("verify: {}", decision.verdict.name()));
+            log.record(&format!("verify: {}", decision.verdict));
             return print_decision(&decision);
         }
     };
@@ -160,6 +160,6 @@ pub(crate) fn cmd_verify(args: VerifyArgs, log: &mut run_log::RunLog) -> ExitCod
         log,
     );
     let decision = decide(&equivalence, &[side.evidence()]);
-    log.record(&format!("verify: {}", decision.verdict.name()));
+    log.record(&format!("verify: {}", decision.verdict));
     print_decision(&decision)
 }

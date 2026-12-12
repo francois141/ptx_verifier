@@ -19,9 +19,9 @@ use crate::solve::{load_kernel, parse_spec, race_verified};
 pub struct LeanExtractionPy {
     #[pyo3(get)]
     pub isa: String,
-    /// True when graph checks passed; None for an ISA without graph checks.
+    /// True when graph checks passed.
     #[pyo3(get)]
-    pub race_verified: Option<bool>,
+    pub race_verified: bool,
     /// The canonical solver's `"ACCEPT"`, `"REJECT"` or `"UNKNOWN"` for exact equality with the
     /// spec; None unless `equivalence=True` asked for it.
     #[pyo3(get)]
@@ -41,8 +41,7 @@ pub struct LeanExtractionPy {
 /// `input_bound` (such as "88") limits the claim to inputs within it in absolute value.
 /// `equivalence=True` first checks exact equality with the canonical solver, as `solve` does,
 /// on the same run. Raises DataRaceError for detected races, DeadlockError for deadlocks, and
-/// RevoltaError for other failed or incomplete graph checks or extraction failures. A kernel
-/// whose run records no graph returns race_verified=None.
+/// RevoltaError for other failed or incomplete graph checks or extraction failures.
 #[pyfunction]
 #[pyo3(signature = (
     path, config=None, *, spec, kernel=None, dims=None, tolerance=None, input_bound=None,
@@ -65,7 +64,7 @@ pub fn extract_lean(
         unreachable!("the Lean solver proves nothing without a prover")
     };
     Ok(LeanExtractionPy {
-        isa: lean.isa.name().to_string(),
+        isa: lean.isa.to_string(),
         race_verified: race_verified(&lean.run),
         verdict: lean.verdict,
         evidence: lean.evidence,
@@ -100,7 +99,7 @@ impl LeanRun {
             let solver = Solver::Canonical(EquivCheckOptions::default());
             let solution = run.solve(&spec, &solver).map_err(other_error_to_py)?;
             let decision = run.decide(&solution);
-            (Some(decision.verdict.name().to_string()), decision.evidence)
+            (Some(decision.verdict.to_string()), decision.evidence)
         } else {
             (None, Vec::new())
         };

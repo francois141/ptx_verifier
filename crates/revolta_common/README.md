@@ -26,3 +26,5 @@ Base utilities shared by Revolta's crates. It depends on no other Revolta crate.
   `revolta` binary writes (`<unix-seconds>-<pid>-<command>.log` under
   `--log-dir`, default `revolta-logs/`). With the `logging` feature, `tee`
   mirrors an `env_logger` target into it.
+- **`timing::timed`** (`timing.rs`): a closure's value and how long it took, which
+  `revolta_pipeline` measures its stages with.

@@ -19,21 +19,29 @@ artifacts and never call each other or the stage.
   (`kernel.rs`): runs the analysis, then `revolta_graph::check_graph` on its
   graph. Returns the analysis result with the graph report, and how long each took
   (`execute_time`, `graph_time`).
-- **`check_equivalence(...) -> EquivalenceVerdict`** (`equivalence.rs`): runs
-  `revolta_equivalence` over the two sides' symbolic outputs. A claimed
-  difference counts as a refutation only once the numeric oracle separates it
+- **`Frontend`** (`frontend/`), one per `Isa` (`Isa::frontend()`): a frontend implements only
+  `execute`, which runs a kernel into a `KernelExecution` (its outputs and its unchecked event
+  graph). `analyze` and `solve` are defined once, on `dyn Frontend`, so every ISA goes through
+  the same steps: the graph checks over that graph and the lowering of the outputs give a
+  `KernelRun` (`outputs`, `graph`, `report`, `times`), which `solve` checks against a spec.
+- **`check_equivalence(...) -> (EquivalenceVerdict, report, rewrite time)`**
+  (`equivalence.rs`): runs `revolta_equivalence` over the two sides' symbolic outputs. A
+  claimed difference counts as a refutation only once the numeric oracle separates it
   (`confirm_differences`); otherwise it is `Unproven`.
 - **`decide(&equivalence, &[KernelEvidence]) -> Decision`** (`aggregate.rs`):
   - **ACCEPT** requires every compared element proved equivalent and every
     kernel's graph conclusion `Verified`; a sampled check compares a prefix of
     each array only, and its evidence says how many elements that is;
   - **REJECT** on any refutation, failed graph check, or deadlock;
-  - **UNKNOWN** otherwise (unresolved obligations, aborted run,
-    unproven difference, or a kernel whose interpreter records no graph:
-    `GraphBranch::NotRecorded`).
+  - **UNKNOWN** otherwise (unresolved obligations, aborted run or
+    unproven difference).
 
+  Each `KernelEvidence` is a label and the kernel's `GraphReport`: every ISA records a graph.
   The `Decision` carries the verdict and its evidence.
-- **Stage timings** (`stages.rs`): every `KernelRun` carries `FrontendTimes`, the wall time of
+- **Types** (`types.rs`, private): every type of the crate, re-exported from the root; each
+  one's behavior lives in the stage that owns it. Verdicts, ISAs and errors render through
+  `Display`.
+- **Stage timings**: every `KernelRun` carries `FrontendTimes`, the wall time of
   its frontend's parse, execute (IR lowering and symbolic execution, recording the event
   graph), graph (the graph checks) and lift (lowering the outputs to the simplified
   expressions), timed alike for all three ISAs; `Solution::Canonical` carries
@@ -231,7 +239,7 @@ each kernel filed by what its tests expect:
 
 | folder                  | kernels |
 |-------------------------|---------|
-| `success/`              | complete (and verify, where the ISA records a graph); outputs match their `.out` |
+| `success/`              | complete and verify; outputs match their `.out` |
 | `check_failure/`        | a graph check rejects them, with a typed witness (PTX only) |
 | `execution_error/`      | lowering or execution rejects them, or they deadlock |
 | `negative_equivalence/` | pairs differing in one detail (PTX only) |

@@ -11,7 +11,7 @@ use revolta_equivalence::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
 use revolta_expr::symbolic_simplified::rewrite::Rewrites;
 use revolta_graph::GraphConclusion;
-use revolta_pipeline::{GraphEvidence, Isa, KernelRun, Solver, Solvers, Spec};
+use revolta_pipeline::{Isa, KernelRun, Solver, Solvers, Spec};
 use revolta_ptx_analysis::AnalysisConfig;
 
 use crate::config::ConfigPy;
@@ -26,10 +26,9 @@ pub struct SolveResultPy {
     /// The run's written outputs, rendered only when `outputs` is read: printing a large
     /// kernel's expression trees can take far longer than solving them.
     written: Option<SymbolicOutputs>,
-    /// Whether every graph check passed on a completed trace; `None` when the ISA's
-    /// interpreter records no memory events, so race freedom is not checked.
+    /// Whether every graph check passed on a completed trace.
     #[pyo3(get)]
-    pub race_verified: Option<bool>,
+    pub race_verified: bool,
     /// `"ACCEPT"`, `"REJECT"` or `"UNKNOWN"` against the spec; `None` without a spec.
     #[pyo3(get)]
     pub verdict: Option<String>,
@@ -116,12 +115,12 @@ pub fn solve(
         Some(spec) => {
             let solution = run.solve(spec, &solver).map_err(other_error_to_py)?;
             let decision = run.decide(&solution);
-            (Some(decision.verdict.name().to_string()), decision.evidence)
+            (Some(decision.verdict.to_string()), decision.evidence)
         }
     };
 
     Ok(SolveResultPy {
-        isa: isa.name().to_string(),
+        isa: isa.to_string(),
         written: run.outputs.ok(),
         race_verified,
         verdict,
@@ -156,11 +155,6 @@ pub(crate) fn load_kernel(
     Ok((isa, run))
 }
 
-pub(crate) fn race_verified(run: &KernelRun) -> Option<bool> {
-    match &run.graph {
-        GraphEvidence::Checked { report, .. } => {
-            Some(report.conclusion() == GraphConclusion::Verified)
-        }
-        GraphEvidence::NotRecorded => None,
-    }
+pub(crate) fn race_verified(run: &KernelRun) -> bool {
+    run.report.conclusion() == GraphConclusion::Verified
 }

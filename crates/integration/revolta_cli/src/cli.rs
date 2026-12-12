@@ -90,7 +90,7 @@ pub(crate) enum Commands {
     /// the canonical solver.
     Solve(SolveArgs),
 
-    /// Extract proof obligations after checking the kernel's available graph evidence
+    /// Extract proof obligations after checking the kernel's event graph
     Extract {
         #[command(subcommand)]
         format: ExtractFormat,

@@ -262,7 +262,7 @@ pub(crate) fn cmd_compare(args: CompareArgs, log: &mut run_log::RunLog) -> ExitC
                         &EquivalenceVerdict::Failed { reason },
                         &[side1.evidence(), side2.evidence()],
                     );
-                    log.record(&format!("compare: {}", decision.verdict.name()));
+                    log.record(&format!("compare: {}", decision.verdict));
                     return print_decision(&decision);
                 }
             };
@@ -302,7 +302,8 @@ pub(crate) fn cmd_compare(args: CompareArgs, log: &mut run_log::RunLog) -> ExitC
             ..EquivCheckOptions::default()
         };
         let vc_start = Instant::now();
-        let (verdict, report) = check_equivalence(&reference, &optimized, check_arrays, &options);
+        let (verdict, report, _) =
+            check_equivalence(&reference, &optimized, check_arrays, &options);
         let vc_secs = vc_start.elapsed().as_secs_f64();
         match report {
             Some(report) => {
@@ -372,7 +373,7 @@ pub(crate) fn cmd_compare(args: CompareArgs, log: &mut run_log::RunLog) -> ExitC
     match sides {
         Some([reference, optimized]) => {
             let decision = decide(&equivalence, &[reference.evidence(), optimized.evidence()]);
-            log.record(&format!("compare: {}", decision.verdict.name()));
+            log.record(&format!("compare: {}", decision.verdict));
             print_decision(&decision)
         }
         None => {

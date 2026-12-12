@@ -74,6 +74,35 @@ impl fmt::Display for Finding {
     }
 }
 
+impl fmt::Display for Deadlock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the trace deadlocked with {} blocked thread(s)",
+            self.blocked.len()
+        )
+    }
+}
+
+/// A failure names its first witness; an unknown stage names its first finding and how many
+/// more there are.
+impl fmt::Display for PropertySummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = self.property.name();
+
+        match (self.verdict, self.findings.as_slice()) {
+            (Verdict::Pass, _) => write!(f, "{name} passed"),
+            (Verdict::Fail, []) => write!(f, "{name} failed"),
+            (Verdict::Fail, [first, ..]) => write!(f, "{name} failed: {first}"),
+            (Verdict::Unknown, []) => write!(f, "{name}: unknown"),
+            (Verdict::Unknown, [only]) => write!(f, "{name}: {only}"),
+            (Verdict::Unknown, [first, rest @ ..]) => {
+                write!(f, "{name}: {first} (and {} more)", rest.len())
+            }
+        }
+    }
+}
+
 /// A stage's violation type: the events its witness names.
 trait Witness: fmt::Debug {
     fn events(&self) -> Vec<EventId>;
@@ -214,16 +243,7 @@ impl GraphReport {
             summaries
                 .iter()
                 .filter(|s| s.verdict == Verdict::Unknown)
-                .map(|s| match s.findings.len() {
-                    0 => format!("{}: unknown", s.property.name()),
-                    1 => format!("{}: {}", s.property.name(), s.findings[0]),
-                    n => format!(
-                        "{}: {} (and {} more)",
-                        s.property.name(),
-                        s.findings[0],
-                        n - 1
-                    ),
-                }),
+                .map(ToString::to_string),
         );
         if reasons.is_empty() {
             GraphConclusion::Verified

@@ -7,7 +7,7 @@ use revolta_equivalence::check::EquivCheckOptions;
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::GraphConclusion;
 use revolta_pipeline::{
-    EquivalenceVerdict, GraphEvidence, Isa, Solver, Solvers, Spec, Verdict, check_equivalence,
+    EquivalenceVerdict, Isa, Solver, Solvers, Spec, Verdict, check_equivalence,
 };
 use revolta_ptx_analysis::AnalysisConfig;
 use revolta_trainium_analysis::frontend::ast::Kernel;
@@ -134,7 +134,6 @@ fn nki_kernel_equal_to_its_spec_and_race_free_is_accepted() {
         .frontend()
         .solve(MATMUL, None, launch, &spec, &solver)
         .unwrap();
-    assert!(matches!(run.graph, GraphEvidence::Checked { .. }));
     assert_eq!(
         solution.verdict(),
         EquivalenceVerdict::Equivalent {
@@ -163,11 +162,8 @@ fn nki_kernel_with_a_race_is_rejected() {
         )
         .unwrap();
     assert!(run.outputs.is_ok());
-    let GraphEvidence::Checked { report, .. } = &run.graph else {
-        panic!("an NKI run records its graph");
-    };
     assert!(matches!(
-        report.conclusion(),
+        run.report.conclusion(),
         GraphConclusion::Rejected { .. }
     ));
 }

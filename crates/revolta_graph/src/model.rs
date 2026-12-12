@@ -1,5 +1,7 @@
 //! The graph's node, edge and metadata types.
 
+use std::fmt;
+
 use revolta_expr::symbolic_full::ExprId;
 
 use crate::ids::{
@@ -552,6 +554,18 @@ pub enum Terminal {
         cause: AbortCause,
         reason: String,
     },
+}
+
+impl fmt::Display for Terminal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Terminal::Completed => write!(f, "completed"),
+            Terminal::Stuck { blocked } => {
+                write!(f, "stuck ({} blocked thread(s))", blocked.len())
+            }
+            Terminal::Aborted { reason, .. } => write!(f, "aborted: {reason}"),
+        }
+    }
 }
 
 /// Why the producer stopped an execution.

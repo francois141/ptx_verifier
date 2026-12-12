@@ -9,7 +9,7 @@ use revolta_common::report::{Report, locate_path, report_error};
 use revolta_expr::SymbolicOutputs;
 use revolta_graph::EventGraph;
 use revolta_graph::GraphReport;
-use revolta_pipeline::{GraphBranch, KernelEvidence, verify_kernel};
+use revolta_pipeline::{KernelEvidence, verify_kernel};
 use revolta_ptx_analysis::frontend::ascii::{AsAscii, AsciiChar};
 use revolta_ptx_analysis::frontend::ast::Module;
 use revolta_ptx_analysis::frontend::parse;
@@ -26,7 +26,7 @@ impl KernelSide {
     pub(crate) fn evidence(&self) -> KernelEvidence<'_> {
         KernelEvidence {
             label: self.label,
-            graph: GraphBranch::Checked(&self.report),
+            report: &self.report,
         }
     }
 }

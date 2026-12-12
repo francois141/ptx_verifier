@@ -82,7 +82,7 @@ fn event_source(graph: &EventGraph, source: &str, id: EventId) -> String {
 }
 
 pub(crate) fn print_decision(decision: &Decision) -> ExitCode {
-    println!("VERDICT: {}", decision.verdict.name());
+    println!("VERDICT: {}", decision.verdict);
     for e in &decision.evidence {
         println!("  {}", e);
     }

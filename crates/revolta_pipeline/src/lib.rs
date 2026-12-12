@@ -1,7 +1,8 @@
 //! The verification pipeline.
 //!
 //! ```text
-//! frontend (by ISA: PTX, AMD, NKI) -> KernelRun { symbolic outputs, graph evidence }
+//! frontend (by ISA: PTX, AMD, NKI) -> KernelExecution { outputs, event graph }
+//! shared steps (every ISA)          -> KernelRun { symbolic outputs, event graph, report }
 //!   ├─ equivalence branch: symbolic outputs only              -> EquivalenceVerdict
 //!   │    (a spec's canonical check, or Lean statements, proved when given a prover)
 //!   └─ graph branch: the event graph only, ten checks           -> GraphReport (per check)
@@ -11,21 +12,26 @@
 //! The analysis stage runs neither branch and returns no verdict; the two branches share only
 //! the stage's artifacts and never call each other. Aggregation alone combines them: ACCEPT
 //! needs a complete equivalence proof, and a completed trace with every graph check passing
-//! for every kernel whose ISA records one.
+//! for every kernel.
 
 pub mod aggregate;
 pub mod equivalence;
 pub mod frontend;
 pub mod kernel;
 pub mod solve;
-pub mod stages;
+mod types;
 
-pub use aggregate::{Decision, GraphBranch, KernelEvidence, Verdict, decide};
-pub use equivalence::{Element, EquivalenceVerdict, check_equivalence, confirm_differences};
-pub use frontend::{Frontend, FrontendError, GraphEvidence, Isa, KernelRun, SolveError, Solvers};
-pub use kernel::{KernelVerification, verify_kernel};
+pub use aggregate::decide;
+pub use equivalence::{check_equivalence, confirm_differences};
+pub use frontend::Frontend;
+pub use kernel::verify_kernel;
 pub use solve::{
-    DEFAULT_LEAN_NAMESPACE, InvalidSpec, LeanChallenge, LeanProver, LeanSolution, Solution, Solver,
-    Spec, check_against_spec, claim, domain, prove as prove_challenge, state_against_spec,
+    DEFAULT_LEAN_NAMESPACE, check_against_spec, claim, domain, prove as prove_challenge,
+    state_against_spec,
 };
-pub use stages::{FrontendTimes, SpecCheckTimes};
+pub use types::{
+    AmdFrontend, Decision, Element, EquivalenceVerdict, FrontendError, FrontendTimes, InvalidSpec,
+    Isa, KernelEvidence, KernelExecution, KernelRun, KernelVerification, LeanChallenge, LeanProver,
+    LeanSolution, NkiFrontend, PtxFrontend, Solution, SolveError, Solver, Solvers, Spec,
+    SpecCheckTimes, Verdict,
+};

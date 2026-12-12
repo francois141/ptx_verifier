@@ -19,6 +19,16 @@ Revolta is an abstract interpreter for NVIDIA PTX kernels, implementing the appr
   - Do not split long comments into multiple blocks to bypass this limit.
 - READMEs: every crate has a `README.md` explaining it. A change to a crate's API, behavior, structure or tests updates that crate's README in the same commit, along with the crate's section of this file.
 
+## Vertical spacing
+
+- Aim for a maximum of 5–6 consecutive non-empty lines
+  inside function bodies.
+- Separate logical steps with a single blank line.
+- Keep closely related statements together.
+- Do not split multiline expressions, method chains,
+  struct literals, or match arms solely to satisfy this limit.
+- Prefer visual breathing room over vertical compactness.
+
 ## Crate Structure
 
 ```
@@ -93,6 +103,7 @@ tests of internals.
 - `report::position` - A byte offset's 1-based line, column (in characters) and line text: `report_error`'s `path:line:column` header and `revolta_py`'s error messages
 - `logging` - The `debug`/`info`/`trace`/`warn` macros every crate logs through: `log`'s own under the `logging` feature, else a stand-in that compiles its arguments in a dead branch, so log-only values still count as used
 - `run_log::RunLog` - Per-invocation log file (`<unix-seconds>-<pid>-<command>.log` under `--log-dir`, default `revolta-logs/`), written by the `revolta` binary; `tee` mirrors an `env_logger` target into it under its `logging` feature
+- `timing::timed` - A closure's value and how long it took; `revolta_pipeline` measures its stages with it
 
 The pattern is to create an error kind type, and then an alias for `Locate` of that error kind. `locate_span` can be used to tag a `Locate` with a span if it does not already have one. `locate_path` can be used to tag a `Locate` with a path if it does not already have one.
 
@@ -1158,16 +1169,23 @@ none turns an unsupported case into `Pass`. Reads only the rest of `revolta_grap
 
 The integration point: `verify_kernel(module, kernel, config)` (analysis stage
 + the graph branch's ten checks),
-`stages::{FrontendTimes, SpecCheckTimes}` (each run's stage timings, on `KernelRun::times`
+each `Isa`'s `Frontend` (`frontend/`: a frontend only `execute`s a kernel into a
+`KernelExecution`, its outputs and unchecked event graph; `analyze` and `solve`, on
+`dyn Frontend` and so the same for every ISA, check that graph and lower the outputs into a
+`KernelRun { outputs, graph, report, times }`),
+`FrontendTimes` and `SpecCheckTimes` (each run's stage timings, on `KernelRun::times`
 and `Solution::Canonical`, printed by `revolta solve` as its `stages:` line),
-`check_equivalence` (the equivalence branch over symbolic outputs only; a
+`check_equivalence` (the equivalence branch over symbolic outputs only, returning its
+verdict, report and activation-rewriting time; a
 claimed difference is a refutation only once the numeric oracle separates it,
 else `Unproven`), and `decide(equivalence, kernels) -> Decision { verdict,
 evidence }`: ACCEPT needs every compared element proved equivalent
 (a sampled check compares a prefix of each array, and its evidence says how many
-elements) and every kernel `Verified` (a kernel whose interpreter records no graph,
-`GraphBranch::NotRecorded`, is at best UNKNOWN); any refutation, failed check or
-deadlock is REJECT; anything else is UNKNOWN. Tests:
+elements) and every kernel's `GraphReport` `Verified` (every ISA records a graph, so
+`KernelEvidence` always carries one); any refutation, failed check or
+deadlock is REJECT; anything else is UNKNOWN. Every type of the crate is defined in the
+private `types.rs` and re-exported from the root, its behavior in the stage that owns it;
+verdicts, ISAs and errors render through `Display`. Tests:
 `ptx/aggregation_tests.rs` (real kernels through both branches),
 `amd/equivalence_tests.rs` (compiled AMD matmul, MFMA matmul, bf16 MFMA matmul and softmax
 against their formulas, softmax at several workgroup sizes; negative tests swap matmul inputs

@@ -1,37 +1,32 @@
-//! AMD gfx950 assembly: `revolta_amd_analysis` runs workgroup 0 of the kernel, then the graph
-//! branch's checks run over the event graph it records (its LDS accesses, waits and barriers).
-
-use std::time::Instant;
+//! AMD gfx950 assembly: `revolta_amd_analysis` runs workgroup 0 of the kernel and records its
+//! event graph (its LDS accesses, waits and barriers).
 
 use revolta_amd_analysis::frontend::parse::parse_kernel;
 use revolta_amd_analysis::{
     ArrayDef, ArrayKind, Element, OutputType, Terminal, WorkgroupLaunch, analyze,
 };
 use revolta_common::logging::info;
-use revolta_graph::check_graph;
-use revolta_ptx_analysis::{AnalysisConfig, ParamValue};
+use revolta_common::timing::timed;
+use revolta_ptx_analysis::{
+    AnalysisConfig, ArrayDef as LaunchArray, ArrayKind as LaunchKind, ParamValue,
+};
 
-use super::{Frontend, FrontendError, GraphEvidence, KernelRun, Solvers, only_kernel};
-use crate::stages::{FrontendTimes, timed};
+use super::{Frontend, kernel_name};
+use crate::types::{AmdFrontend, FrontendError, KernelExecution};
 
 /// Where the kernel argument buffer sits: below the first array a launch file lays out.
 const KERNARG_ADDRESS: u64 = 0x1000;
 
-pub struct AmdFrontend;
-
 impl Frontend for AmdFrontend {
     /// The default kernel is the source's only `.amdhsa_kernel` descriptor.
-    fn analyze(
+    fn execute(
         &self,
         source: &str,
         kernel: Option<&str>,
         launch: AnalysisConfig,
-        solvers: Solvers,
-    ) -> Result<KernelRun, FrontendError> {
-        let name = match kernel {
-            Some(name) => name.to_string(),
-            None => only_kernel(descriptors(source))?,
-        };
+    ) -> Result<KernelExecution, FrontendError> {
+        let name = kernel_name(kernel, || descriptors(source))?;
+
         let (parsed, parse) = timed(|| parse_kernel(source, &name));
         let parsed = parsed.map_err(|message| FrontendError::Parse {
             title: "AMD assembly parse error".into(),
@@ -41,29 +36,15 @@ impl Frontend for AmdFrontend {
 
         let (workgroup, kernarg, arrays) = workgroup_launch(&launch)?;
         let (x, y, z) = workgroup.workgroup_size;
+
         info!(
             "[analysis] AMD kernel '{name}': running workgroup 0 ({x}x{y}x{z} work-items) and \
              extracting its event graph"
         );
-        let start = Instant::now();
-        let result = analyze(&parsed, &workgroup, &kernarg, &arrays)
-            .map_err(|e| FrontendError::Analysis(e.to_string()))?;
-        let execute = start.elapsed();
-        info!(
-            "[analysis] event graph extracted in {:.3}s: {} events, run {}",
-            execute.as_secs_f64(),
-            result.graph.events().len(),
-            match &result.terminal {
-                Terminal::Completed => "completed",
-                Terminal::Aborted { .. } => "aborted",
-            }
-        );
 
-        info!("[graph] running the graph checks");
-        let start = Instant::now();
-        let report = check_graph(&result.graph);
-        let graph = start.elapsed();
-        info!("[graph] checks done in {:.3}s", graph.as_secs_f64());
+        let (result, execute) = timed(|| analyze(&parsed, &workgroup, &kernarg, &arrays));
+        let result = result.map_err(|e| FrontendError::Analysis(e.to_string()))?;
+
         let written = result
             .symbolic_outputs
             .ok_or_else(|| match &result.terminal {
@@ -72,6 +53,7 @@ impl Frontend for AmdFrontend {
                         .instructions
                         .get(pc.0 as usize)
                         .map_or("?", |instruction| instruction.opcode.as_str());
+
                     format!(
                         "wave {} aborted at instruction {} ({opcode}): {error}",
                         wave.0, pc.0
@@ -80,20 +62,12 @@ impl Frontend for AmdFrontend {
                 Terminal::Completed => "the run completed without outputs".into(),
             });
 
-        Ok(KernelRun::new(
-            written,
-            GraphEvidence::Checked {
-                graph: Box::new(result.graph),
-                report: Box::new(report),
-            },
-            FrontendTimes {
-                parse,
-                execute,
-                graph,
-                lift: Default::default(),
-            },
-            solvers,
-        ))
+        Ok(KernelExecution {
+            outputs: written,
+            graph: result.graph,
+            parse,
+            execute,
+        })
     }
 }
 
@@ -143,6 +117,7 @@ fn workgroup_launch(
         grid_size: launch.grid_dim,
         dynamic_lds_bytes,
     };
+
     Ok((workgroup, kernarg, arrays))
 }
 
@@ -154,18 +129,15 @@ fn contents_of<'a>(launch: &'a AnalysisConfig, name: &str) -> Option<&'a [u32]> 
         .map(|(_, words)| words.as_slice())
 }
 
-fn word_array(
-    array: &revolta_ptx_analysis::ArrayDef,
-    contents: Option<&[u32]>,
-) -> Result<ArrayDef, FrontendError> {
+fn word_array(array: &LaunchArray, contents: Option<&[u32]>) -> Result<ArrayDef, FrontendError> {
     let kind = match array.kind {
-        revolta_ptx_analysis::ArrayKind::Input => match contents {
+        LaunchKind::Input => match contents {
             Some(words) => ArrayKind::Integers(words.into()),
             None => ArrayKind::Input,
         },
         // A launch carries no element type, so every output word is read as an f32.
-        revolta_ptx_analysis::ArrayKind::Output => ArrayKind::Output(OutputType::F32),
-        revolta_ptx_analysis::ArrayKind::InputOutput | revolta_ptx_analysis::ArrayKind::IndexInput => {
+        LaunchKind::Output => ArrayKind::Output(OutputType::F32),
+        LaunchKind::InputOutput | LaunchKind::IndexInput => {
             return Err(FrontendError::Launch(format!(
                 "AMD array `{}` must be `in` or `out`",
                 array.name
@@ -201,15 +173,14 @@ fn argument(launch: &AnalysisConfig, param: &ParamValue) -> Result<Vec<u8>, Fron
             .array(name)
             .map(|array| array.base.to_le_bytes().to_vec())
             .ok_or_else(|| FrontendError::Launch(format!("`ptr:{name}` names no array"))),
-
         ParamValue::Int(value) => i32::try_from(*value)
             .map(|value| value.to_le_bytes().to_vec())
             .map_err(|_| {
                 FrontendError::Launch(format!("`int:{value}` does not fit a 32-bit argument"))
             }),
-
         ParamValue::Float(value) => {
             let single = *value as f32;
+
             if f64::from(single) == *value {
                 Ok(single.to_le_bytes().to_vec())
             } else {
@@ -218,11 +189,9 @@ fn argument(launch: &AnalysisConfig, param: &ParamValue) -> Result<Vec<u8>, Fron
                 )))
             }
         }
-
         ParamValue::SymFloat(name) => Err(FrontendError::Launch(format!(
             "`sym:{name}` has no bytes: AMD kernel arguments are concrete"
         ))),
-
         ParamValue::Struct(_) => Err(FrontendError::Launch(
             "AMD kernels take no struct parameters".into(),
         )),

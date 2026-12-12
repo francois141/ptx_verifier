@@ -90,7 +90,7 @@ pub struct LeanProofPy {
     #[pyo3(get)]
     pub isa: String,
     #[pyo3(get)]
-    pub race_verified: Option<bool>,
+    pub race_verified: bool,
     #[pyo3(get)]
     pub equivalence: Option<String>,
     #[pyo3(get)]
@@ -201,8 +201,8 @@ pub fn prove_lean(
     );
     let mut lean = LeanRun::new(path, config, spec, kernel, dims, equivalence)?;
     let race_verified = race_verified(&lean.run);
-    info!("[analysis] {} kernel analyzed", lean.isa.name());
-    if race_verified == Some(true) {
+    info!("[analysis] {} kernel analyzed", lean.isa);
+    if race_verified {
         info!("[graph] verified: every graph check passed");
     }
     if let Some(verdict) = &lean.verdict {
@@ -271,7 +271,7 @@ pub fn prove_lean(
         cost_usd: proof.agent.cost_usd,
         usage: usage_dict(proof.agent.usage),
         transcript: proof.transcript,
-        isa: isa.name().to_string(),
+        isa: isa.to_string(),
         race_verified,
         equivalence: verdict,
         equivalence_evidence: evidence,

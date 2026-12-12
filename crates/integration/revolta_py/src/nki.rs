@@ -205,7 +205,7 @@ impl NkiRunPy {
     fn check_against(&self, expected: &SymbolicOutputs, array: &str) -> PyResult<EquivalencePy> {
         let run = lower(self.completed()?)?;
         let options = EquivCheckOptions::default();
-        let (verdict, _) = check_equivalence(expected, &run, &[array.to_string()], &options);
+        let (verdict, ..) = check_equivalence(expected, &run, &[array.to_string()], &options);
         Ok(EquivalencePy::of(verdict))
     }
 }

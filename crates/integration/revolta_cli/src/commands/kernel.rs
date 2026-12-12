@@ -14,8 +14,8 @@ use revolta_equivalence::check::EquivCheckReport;
 use revolta_equivalence::equiv::DEFAULT_RECYCLE_TERMS;
 use revolta_expr::symbolic_simplified::rewrite::Rewrites;
 use revolta_pipeline::{
-    DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, GraphEvidence, Isa, LeanSolution,
-    Solution, Solver, Solvers, SpecCheckTimes, claim, domain,
+    DEFAULT_LEAN_NAMESPACE, FrontendError, FrontendTimes, Isa, LeanSolution, Solution, Solver,
+    Solvers, SpecCheckTimes, claim, domain,
 };
 use revolta_ptx_analysis::LaunchFile;
 
@@ -198,7 +198,7 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
         }
     };
 
-    println!("{}: {} kernel", file.display(), isa.name());
+    println!("{}: {isa} kernel", file.display());
     let start = Instant::now();
     let solvers = match &action {
         KernelAction::Solve(_) => Solvers::Canonical,
@@ -232,15 +232,7 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
     let exec_secs = start.elapsed().as_secs_f64();
     println!("  time: {:.3}s", exec_secs);
     print_outputs(&run.outputs, args.print_outputs);
-    match &run.graph {
-        GraphEvidence::Checked { graph, report } => {
-            print_graph_report("kernel", graph, report, &source)
-        }
-        GraphEvidence::NotRecorded => println!(
-            "kernel: race freedom not checked: the {} interpreter records no memory events",
-            isa.name()
-        ),
-    }
+    print_graph_report("kernel", &run.graph, &run.report, &source);
 
     // Build the whole module only after the shared extraction guard accepts the run.
     // In particular, a rejected kernel must not create or overwrite an output file.
@@ -303,22 +295,9 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
     }
 
     let Some(spec) = spec else {
-        return match &run.graph {
-            GraphEvidence::Checked { report, .. } => {
-                let (verdict, name) = print_graph_conclusion(report);
-                log.record(&format!("solve {}: {}", file.display(), name));
-                exit_code(verdict)
-            }
-            GraphEvidence::NotRecorded if run.outputs.is_ok() => {
-                println!("OUTPUTS EXTRACTED (no spec given, nothing checked)");
-                log.record(&format!("solve {}: outputs extracted", file.display()));
-                ExitCode::SUCCESS
-            }
-            GraphEvidence::NotRecorded => {
-                log.record(&format!("solve {}: no outputs", file.display()));
-                ExitCode::FAILURE
-            }
-        };
+        let (verdict, name) = print_graph_conclusion(&run.report);
+        log.record(&format!("solve {}: {}", file.display(), name));
+        return exit_code(verdict);
     };
 
     let vc_start = Instant::now();
@@ -346,11 +325,7 @@ fn cmd_run(args: KernelArgs, action: KernelAction, log: &mut run_log::RunLog) ->
         }
     }
     let decision = run.decide(&solution);
-    log.record(&format!(
-        "solve {}: {}",
-        file.display(),
-        decision.verdict.name()
-    ));
+    log.record(&format!("solve {}: {}", file.display(), decision.verdict));
     print_decision(&decision)
 }
 
